@@ -22,22 +22,22 @@ permissions:
   pages: write
   id-token: write
 
+env:
+  CRYSTAL_VERSION: "1.21.0"
+
 jobs:
-  docs:
-    name: Build and publish API docs
+  build:
+    name: Build API docs
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@v7.0.1
         with:
           # A blank ref makes checkout fall back to the dispatching ref.
           ref: ${{ inputs.ref }}
 
-      - uses: oprypin/install-crystal@d8ef131ecec0352ce0e39b81b0a6d95def58fe2f # v1
+      - uses: crystal-lang/install-crystal@v1.10.0
         with:
-          crystal: "1.20.2"
+          crystal: ${{ env.CRYSTAL_VERSION }}
 
       - name: Install shards
         # --without-development skips ameba without requiring a committed shard.lock
@@ -47,13 +47,21 @@ jobs:
         run: crystal docs --canonical-base-url=https://lowkeyliesmyth.github.io/kyaml/
 
       - name: Configure Pages
-        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+        uses: actions/configure-pages@v6.0.0
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: docs
 
+  deploy:
+    name: Deploy API docs
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        uses: actions/deploy-pages@v5.0.1
