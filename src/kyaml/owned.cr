@@ -1,18 +1,22 @@
 require "./any"
+require "./comment"
 
 module KYAML
-  # Internal value tree helpers to work with YAML values and their owned representations.
+  # Represent YAML values and their comment ownership as a tree.
   # :nodoc:
   module Owned
     alias Leaf = Bool | Int64 | Float64 | String?
 
-    # Represent a tree value that can be copied or exported.
+    # Represent a value in the owned tree.
     abstract class Node
       # Return an isolated copy of this node and its descendants.
       abstract def clone : Node
 
       # Return this value as a detached `KYAML::Any` snapshot.
       abstract def to_any : KYAML::Any
+
+      # Append this subtree's comments to **into** in emission order.
+      abstract def append_comments(into : Array(KYAML::Comment)) : Nil
     end
 
     # Store a scalar YAML value.
@@ -23,7 +27,7 @@ module KYAML
       def initialize(@raw : Leaf)
       end
 
-      # Return a new scalar copy of the same value.
+      # Copy this scalar without changing its value.
       def clone : Node
         Scalar.new(@raw)
       end
@@ -32,48 +36,86 @@ module KYAML
       def to_any : KYAML::Any
         KYAML::Any.new(@raw)
       end
+
+      # Scalar comments always belong to the containing entry or element. Leave **into** unchanged because scalar nodes can't own comments.
+      def append_comments(into : Array(KYAML::Comment)) : Nil
+      end
     end
 
-    # Store a mapping key and value as a distinct identity.
+    # Give a mapping key and value a shared identity for comment ownership.
     class Entry
       property key : String
       property value : Node
+      getter leading : Array(KYAML::Comment)
+      getter trailing : Array(KYAML::Comment)
 
-      # Store **key** with the already-owned node **value**.
-      def initialize(@key : String, @value : Node)
+      # Store **key** with the owned node **value** and its **leading** and **trailing** comment arrays.
+      def initialize(
+        @key : String,
+        @value : Node,
+        *,
+        @leading = [] of KYAML::Comment,
+        @trailing = [] of KYAML::Comment,
+      )
       end
 
-      # Return a new entry with the same key and a copied value tree.
+      # Deep-copy this entry's value tree and comments while preserving its key.
       def clone : Entry
-        Entry.new(@key, @value.clone)
+        Entry.new(@key, @value.clone, leading: @leading.dup, trailing: @trailing.dup)
+      end
+
+      # Append this entry's comments in emission order to **into**.
+      def append_comments(into : Array(KYAML::Comment)) : Nil
+        into.concat(@leading)
+        @value.append_comments(into)
+        into.concat(@trailing)
       end
     end
 
-    # Give a sequence value a distinct identity for attaching comments to.
+    # Give a sequence value its own identity so it can own comments.
     class Element
       property value : Node
+      getter leading : Array(KYAML::Comment)
+      getter trailing : Array(KYAML::Comment)
 
-      # Store the already-owned node **value** as this element's value.
-      def initialize(@value : Node)
+      # Store the owned node **value** and its **leading** and **trailing** comment arrays.
+      def initialize(
+        @value : Node,
+        *,
+        @leading = [] of KYAML::Comment,
+        @trailing = [] of KYAML::Comment,
+      )
       end
 
-      # Return a new element with a copied value tree.
+      # Deep-copy this element's value tree and comment arrays.
       def clone : Element
-        Element.new(@value.clone)
+        Element.new(@value.clone, leading: @leading.dup, trailing: @trailing.dup)
       end
 
       # Return this element's value as a detached `KYAML::Any` snapshot.
       def to_any : KYAML::Any
         @value.to_any
       end
+
+      # Append this element's comments in emission order to **into**.
+      def append_comments(into : Array(KYAML::Comment)) : Nil
+        into.concat(@leading)
+        @value.append_comments(into)
+        into.concat(@trailing)
+      end
     end
 
-    # Store named values in entry-array order, preserving each entry's identity.
+    # Store mapping entries in order without merging their identities.
     class Mapping < Node
       getter entries : Array(Entry)
+      getter tail : Array(KYAML::Comment)
 
-      # Use **entries** as the owned, ordered set of entries. Defaults to an empty mapping.
-      def initialize(@entries : Array(Entry) = [] of Entry)
+      # Store the ordered **entries** and the **tail** comments.
+      def initialize(
+        @entries = [] of Entry,
+        *,
+        @tail = [] of KYAML::Comment,
+      )
       end
 
       # Return the first entry matching **key**, or nil.
@@ -81,12 +123,12 @@ module KYAML
         @entries.find { |entry| entry.key == key }
       end
 
-      # Return a mapping with copied entries and value trees.
+      # Copy this mapping's entries, value trees, and comment arrays.
       def clone : Node
-        Mapping.new(@entries.map(&.clone))
+        Mapping.new(@entries.map(&.clone), tail: @tail.dup)
       end
 
-      # Return a detached `KYAML::Any` mapping in entry order.
+      # Return a detached `KYAML::Any` mapping in entry order. Last value wins for duplicate keys.
       def to_any : KYAML::Any
         raw = {} of String => KYAML::Any
         @entries.each do |entry|
@@ -94,41 +136,63 @@ module KYAML
         end
         KYAML::Any.new(raw)
       end
+
+      # Append each entry's comments in emission order to **into**.
+      def append_comments(into : Array(KYAML::Comment)) : Nil
+        @entries.each(&.append_comments(into))
+        into.concat(@tail)
+      end
     end
 
     # Store ordered values as elements with distinct identities.
     class Sequence < Node
       getter elements : Array(Element)
+      getter tail : Array(KYAML::Comment)
 
-      # Use **elements** as the owned, ordered elements. Defaults to an empty sequence.
-      def initialize(@elements : Array(Element) = [] of Element)
+      # Store the ordered **elements** and the **tail** comment array.
+      def initialize(
+        @elements = [] of Element,
+        *,
+        @tail = [] of KYAML::Comment,
+      )
       end
 
-      # Return an ordered sequence with copied elements and value trees.
+      # Copy this sequence's elements, value trees, and tail comment.
       def clone : Node
-        Sequence.new(@elements.map(&.clone))
+        Sequence.new(@elements.map(&.clone), tail: @tail.dup)
       end
 
       # Return a detached `KYAML::Any` sequence in element order.
       def to_any : KYAML::Any
         KYAML::Any.new(@elements.map(&.to_any))
       end
+
+      # Append the sequence's comments in emission order to **into**.
+      def append_comments(into : Array(KYAML::Comment)) : Nil
+        @elements.each(&.append_comments(into))
+        into.concat(tail)
+      end
     end
 
-    # Own a value tree without retaining a separate `Any` representation.
+    # Own a doc's root node and header comments.
     class Tree
       getter root : Node
+      getter header : Array(KYAML::Comment)
 
-      # Use the already-owned node **root** as the tree's root.
-      def initialize(@root : Node)
+      # Store the owned node **root** and the **header** comment array.
+      def initialize(
+        @root : Node,
+        *,
+        @header = [] of KYAML::Comment,
+      )
       end
 
-      # Import acyclic **value** by recursively building owned nodes and containers.
+      # Build a comment-free tree from an acyclic **value**.
       def self.from_any(value : KYAML::Any) : Tree
         Tree.new(build(value.raw))
       end
 
-      # Convert **raw**, an unwrapped `Any` value, into owned nodes recursively.
+      # Convert **raw** and its descendants into owned nodes.
       private def self.build(raw : KYAML::Any::Type) : Node
         case raw
         when Array(KYAML::Any)
@@ -146,14 +210,21 @@ module KYAML
         end
       end
 
-      # Return a `KYAML::Any` snapshot with isolated nested containers.
+      # Return a detached `KYAML::Any` snapshot of the root value.
       def to_any : KYAML::Any
         @root.to_any
       end
 
-      # Return a tree with every node, entry, element, and mutable container copied.
+      # Deep-copy the target root subtree and header.
       def clone : Tree
-        Tree.new(@root.clone)
+        Tree.new(@root.clone, header: @header.dup)
+      end
+
+      # Return a new comments array in emission order.
+      def comments : Array(KYAML::Comment)
+        result = @header.dup
+        @root.append_comments(result)
+        result
       end
     end
   end

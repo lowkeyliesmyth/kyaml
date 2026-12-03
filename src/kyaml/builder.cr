@@ -3,10 +3,9 @@ require "./emitter"
 require "./to_kyaml"
 
 module KYAML
-  # Imperative builder for KYAML output.
+  # Build a KYAML value imperatively with `#mapping`, `#sequence`, `#scalar`, and `#field`.
   #
-  # Constructs a `KYAML::Any` tree from `#mapping` / `#sequence` / `#scalar` / `#field` calls, then renders it through the `Emitter` so output is equivalent to `KYAML.emit`.
-  # The tree is a per-collection buffer to allow cuddling to see every child of a collection before choosing the layout.
+  # The builder buffers the complete value before writing it with the same formatting as `KYAML.emit`. Use `#document` to add a `---` header and trailing newline.
   class Builder
     alias Container = Hash(String, KYAML::Any) | Array(KYAML::Any)
 
@@ -20,13 +19,13 @@ module KYAML
       @document = false
     end
 
-    # Wraps the built root value as a doc (`---` header + trailing newline).
+    # Build the root from this block with a `---` header and trailing newline.
     def document(& : ->) : Nil
       @document = true
       yield
     end
 
-    # Builds a mapping in the current context.
+    # Build a mapping from the block's fields.
     def mapping(& : ->) : Nil
       key = take_key
       hash = {} of String => KYAML::Any
@@ -36,7 +35,7 @@ module KYAML
       attach(KYAML::Any.new(hash), key)
     end
 
-    # Builds a sequence in the current context.
+    # Build a sequence from the block's items.
     def sequence(& : ->) : Nil
       key = take_key
       array = [] of KYAML::Any
@@ -46,24 +45,26 @@ module KYAML
       attach(KYAML::Any.new(array), key)
     end
 
-    # Adds a scalar *value* to the current sequence.
+    # Normalize **value**, wrap it in a `KYAML::Any`, and either set it as the root or attache it to the current container.
+    #
+    # Consumes any pending field key. Raise `KYAML::EmitError` if the current container is a mapping and no key was supplied.
     def scalar(value) : Nil
       attach(KYAML::Any.new(KYAML.normalize(value)), take_key)
     end
 
-    # Adds a key / scalar-value pair to the current mapping.
+    # Set the current mapping's **key** to pair with **value**, which can be a scalar or a prebuilt collection.
     def field(key : String, value) : Nil
       @pending_key = key
       scalar(value)
     end
 
-    # Adds a *key* whose value is a nested collection built by the block.
+    # Build the value for **key** in the current mapping with one `#mapping`, `#sequence`, or `#scalar` call in the block.
     def field(key : String, & : ->) : Nil
       @pending_key = key
       yield
     end
 
-    # Renders the built tree to the IO. Called once after the build block.
+    # Write the built tree root, if any, to output.
     # :nodoc:
     def commit : Nil
       root = @root
@@ -77,16 +78,16 @@ module KYAML
       end
     end
 
-    # A consume-once accessor for the pending mapping key, returns and clears the pending field key set by `#field`.
+    # Return and clear the pending mapping key.
     #
-    # Captures the key as a local the moment a collection start so nested builds can't touch it.
+    # Call before yielding so nested fields can't reuse the key.
     private def take_key : String?
       key = @pending_key
       @pending_key = nil
       key
     end
 
-    # Attaches a completed *value* to current container, or sets it as the root.
+    # Attach **value** to the current container,or set it as root. Mappings require an associated **key**.
     private def attach(value : KYAML::Any, key : String?) : Nil
       case container = @stack.last?
       in Nil
@@ -100,14 +101,14 @@ module KYAML
     end
   end
 
-  # Builds KYAML imperatively, writing to *io*.
+  # Build KYAML from the block to **io**.
   def self.build(io : IO, & : Builder ->) : Nil
     builder = Builder.new(io)
     yield builder
     builder.commit
   end
 
-  # Builds KYAML imperatively, returning as a `String`.
+  # Build KYAML from the block and return a string.
   def self.build(& : Builder ->) : String
     String.build { |io| build(io) { |builder| yield builder } }
   end

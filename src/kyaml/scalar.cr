@@ -2,13 +2,13 @@ require "yaml"
 require "./error"
 
 module KYAML
-  # Stateless rendering of KYAML scalar leaves and mapping keys, shared by the `Emitter` and `Builder` for consistency.
-  # Every method writes directly to *io*.
-  # *indent* is the callers current indentation level, used for multi-line flow-folded string layout.
+  # Write KYAML scalar values and mapping keys directly to an output stream.
   module Scalar
     extend self
 
-    # Renders a scalar leaf (`Nil`, `Bool`, `Int64`, `Float64`, `String`)
+    # Write the KYAML-supported type scalar **value** to **io**, using **indent** as the current indent level only for strings with newlines.
+    #
+    # Raise if **value** is a NaN or infinity Float.
     def write(io : IO, value : Nil, indent : Int32 = 0) : Nil
       io << "null"
     end
@@ -33,9 +33,9 @@ module KYAML
       string(io, value, indent)
     end
 
-    # Renders *value* asa finite float.
+    # Write out a finite float **value** to **io**.
     #
-    # Raises `KYAML::Emitter` on Ininity/NaN.
+    # Raise if **value** is a NaN or infinity Float.
     def float(io : IO, value : Float64) : Nil
       unless value.finite?
         raise KYAML::EmitError.new("cannot emit non-finite float: #{value}")
@@ -43,7 +43,7 @@ module KYAML
       io << value
     end
 
-    # Renders *value* as a doublequoted string. Multiline strings use YAML flow-folding.
+    # Write a string **value** to **io** with doublequotes, using **indent** as the current indent level only for strings with newlines.
     def string(io : IO, value : String, indent : Int32 = 0) : Nil
       if value.includes?('\n')
         folded_string(io, value, indent)
@@ -54,7 +54,7 @@ module KYAML
       end
     end
 
-    # Renders *key*, quoting only when it is not a safe plain key.
+    # Write mapping **key** to **io**. Doublequote **key** unless it is safe as a plain key. **indent** is the current indent level for folded lines in multiline keys.
     def key(io : IO, key : String, indent : Int32 = 0) : Nil
       if safe_unquoted_key?(key)
         io << key
@@ -63,7 +63,7 @@ module KYAML
       end
     end
 
-    # Returns true if *key* is safe to emit as a plain unquoted KYAML key.
+    # Check whether **key** is a string that matches the YAML core schema plain-key character rules.
     def safe_unquoted_key?(key : String) : Bool
       return false unless key.matches?(/\A[A-Za-z_][A-Za-z0-9_\-.]*\z/)
       probe = YAML::Nodes::Scalar.new(key)
@@ -71,7 +71,7 @@ module KYAML
       YAML::Schema::Core.parse_scalar(probe).is_a?(String)
     end
 
-    # Emits a single char with KYAML escaping: named escapes for common whitespace/structural, `\uXXXX` (BMP) / `\UXXXXXXXX` (full Unicode _astral plane?!_) for controls and non-ASCII, printable ASCII is emitted literally.
+    # Write **char** to **io** with double-quoted scalar escapes. Unicode escapes are used for non-ASCII and ASCII control chars.
     private def escaped_char(io : IO, char : Char) : Nil
       case char
       when '"'             then io << "\\\""
@@ -85,8 +85,7 @@ module KYAML
       end
     end
 
-    # Fixed-width Unicode escape: `\uXXXX` (BMP) / `\UXXXXXXXX` (Unicode _astral plane_).
-    # Upper-cased and zero-padded to 4/8 hex digits.
+    # Write **char** to **io** as a zero-padded hex digit `\uXXXX` (BMP) or `\UXXXXXXXX` (astral plane) unicode escape.
     private def unicode_escape(io : IO, char : Char) : Nil
       cp = char.ord
       if cp <= 0xFFFF
@@ -96,9 +95,9 @@ module KYAML
       end
     end
 
-    # Renders *value* as a flowfolded doublequoted scalar.
+    # Write **value** to **io** as a double-quoted scalar with folded lines indented one level past **indent**.
     #
-    # *value* is wrapped at newlines with a `\` escaped linebreak and a one-level cosmetic indent applied for readability. Defers to `folded_segment` to inject meaningful leading space `\u0020` anchor.
+    # Preserve each input newline with a `\n` escape.
     private def folded_string(io : IO, value : String, indent : Int32) : Nil
       io << "\"\\\n"
       continuation = indent + 1
@@ -111,7 +110,7 @@ module KYAML
       io << '"'
     end
 
-    # Renders a single newline-free *segment* of a folded string, anchoring a leading space with `\u0020` so YAML's fold-strip doesn't consume meaningful indentation.
+    # Write the newline-free **segment** to **io**. Any leading space is treated as significant and is escaped so that folding preserves it.
     private def folded_segment(io : IO, segment : String) : Nil
       return if segment.empty?
       if segment.starts_with?(' ')

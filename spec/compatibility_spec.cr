@@ -4,7 +4,7 @@ require "./spec_helper"
 # Example case kyaml expected outputs are stored in spec/fixtures/compatibility/v0.3.x/x.output.kyaml
 # Inline fixtures in this spec are the expected post-parsing but pre-emission internal kyaml structure.
 describe "KYAML 0.3.x compatibility" do
-  describe "baseline functionality" do
+  describe "reading and writing example files" do
     fixture_dir = File.join(__DIR__, "fixtures", "compatibility", "v0.3.x")
 
     fixtures = [
@@ -47,7 +47,7 @@ describe "KYAML 0.3.x compatibility" do
     fixtures.each do |fixture|
       name = fixture[:name]
 
-      it "parses #{name} input fixture into matching inline fixture values and comments" do
+      it "reads the #{name} input into the expected values and comments" do
         input = File.read(File.join(fixture_dir, "#{name}.input.yaml"))
 
         KYAML.parse(input).should eq(fixture[:root])
@@ -61,7 +61,7 @@ describe "KYAML 0.3.x compatibility" do
         end
       end
 
-      it "multiple #{name} input fixture parse-emision trips match baseline output fixtures" do
+      it "writes the #{name} output consistently on every cycle" do
         input = File.read(File.join(fixture_dir, "#{name}.input.yaml"))
         expected_output = File.read(File.join(fixture_dir, "#{name}.output.kyaml"))
         doc = KYAML.parse_doc(input)
@@ -83,7 +83,7 @@ describe "KYAML 0.3.x compatibility" do
         end
       end
 
-      it "roundtrip reparsing #{name} matches expected root, comments, and emitted output" do
+      it "keeps the values, comments, and output after writing and reading back #{name}" do
         input = File.read(File.join(fixture_dir, "#{name}.input.yaml"))
         expected_output = File.read(File.join(fixture_dir, "#{name}.output.kyaml"))
         original = KYAML.parse_doc(input)
@@ -95,7 +95,7 @@ describe "KYAML 0.3.x compatibility" do
       end
     end
 
-    it "keeps root and nested mapping order consistent across roundtrips" do
+    it "keeps map keys in their original order across roundtrips" do
       input = File.read(File.join(fixture_dir, "mapping-comments.input.yaml"))
       original = KYAML.parse_doc(input)
       reparsed = KYAML.parse_doc(KYAML.emit_doc(original))
@@ -108,7 +108,7 @@ describe "KYAML 0.3.x compatibility" do
       end
     end
 
-    it "raises on the malformed fixture for both #parse and #parse_doc" do
+    it "rejects the malformed input" do
       input = File.read(File.join(fixture_dir, "malformed.input.yaml"))
 
       expect_raises(KYAML::ParseError) { KYAML.parse(input) }
@@ -118,7 +118,7 @@ describe "KYAML 0.3.x compatibility" do
     end
   end
 
-  describe "duplicate key handling" do
+  describe "repeated keys" do
     fixture_dir = File.join(__DIR__, "fixtures", "compatibility", "v0.3.x")
 
     scalar_root = KYAML::Any.new({
@@ -193,7 +193,7 @@ describe "KYAML 0.3.x compatibility" do
     fixtures.each do |fixture|
       name = fixture[:name]
 
-      it "parsed #{name} input fixtures match the inline intermediate fixture" do
+      it "reads the #{name} input into the expected values" do
         input = File.read(File.join(fixture_dir, "#{name}.input.yaml"))
 
         KYAML.parse(input).should eq(fixture[:root])
@@ -209,7 +209,7 @@ describe "KYAML 0.3.x compatibility" do
         end
       end
 
-      it "repeated roundtrip #{name} emission matches the output baseline" do
+      it "writes the #{name} output consistently on every cycle" do
         input = File.read(File.join(fixture_dir, "#{name}.input.yaml"))
         expected_output = File.read(File.join(fixture_dir, "#{name}.output.kyaml"))
         doc = KYAML.parse_doc(input)
@@ -233,7 +233,7 @@ describe "KYAML 0.3.x compatibility" do
         end
       end
 
-      it "roundtrip reparsing #{name} matches expected root, keys, comments, and emitted output" do
+      it "keeps the values, key order, comments, and output after writing and reading back #{name}" do
         input = File.read(File.join(fixture_dir, "#{name}.input.yaml"))
         expected_output = File.read(File.join(fixture_dir, "#{name}.output.kyaml"))
         original = KYAML.parse_doc(input)
@@ -247,7 +247,7 @@ describe "KYAML 0.3.x compatibility" do
       end
     end
 
-    it "rejects a non-scalar key through value and doc parsing" do
+    it "rejects list and map keys" do
       input = File.read(File.join(fixture_dir, "non-scalar-key.input.yaml"))
 
       expect_raises(KYAML::NonStringKeyError) { KYAML.parse(input) }

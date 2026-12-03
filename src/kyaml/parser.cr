@@ -7,13 +7,10 @@ require "./error"
 require "./validator"
 
 module KYAML
-  # Parses a single K/YAML doc into a `KYAML::Any`.
+  # Parse one K/YAML **input** doc without preserving comments. Use `KYAML.parse_doc` if you want to preserve comments.
+  # Enabling **strict** mode rejects block collections, block scalars (`|`, `>`), explicit tags, anchors, and aliases.
   #
-  # Lenient mode: Default, accepts any valid YAML input. Only enforces that mapping keys are scalars, raises `KYAML::NonStringKeyError` on violation
-  #
-  # Strict mode: (`strict: true`) rejects block-style sequences+mappings, block scalars (`|`, `>`), YAML tags, anchors, and aliases. Each raises a dedicated `KYAML::StrictError` subclass.
-  #
-  # Raises `KYAML::ParseError` on malformed YAML.
+  # YAML syntax errors raise `KYAML::ParseError`, and non-scalar mapping keys raise `KYAML::NonStringKeyError`.
   def self.parse(input : String | IO, *, strict : Bool = false) : KYAML::Any
     document = YAML::Nodes.parse(input)
     node = document.nodes.first? || empty_scalar
@@ -27,9 +24,9 @@ module KYAML
     )
   end
 
-  # Parses a multi-doc K/YAML stream, block variant. Yields each doc into a `KYAML::Any`.
+  # Yield each doc from **input** in order without retaining comments. **strict** uses the rules as `KYAML.parse`.
   #
-  # Each doc is validated independently and only owns its own comments.
+  # Each doc is in the stream is validated before being yielded, raising on any YAML syntax errors before yyield.
   def self.parse_all(input : String | IO, *, strict : Bool = false, & : KYAML::Any ->) : Nil
     YAML::Nodes.parse_all(input).each do |doc|
       node = doc.nodes.first? || empty_scalar
@@ -44,29 +41,23 @@ module KYAML
     )
   end
 
-  # Parses a multi-doc K/YAML stream, non-block variant.
-  #
-  # Returns an `Array(KYAML::Any)` of all docs.
+  # Return all docs from **input** in order without comments. **strict** uses the rules as `KYAML.parse`.
   def self.parse_all(input : String | IO, *, strict : Bool = false) : Array(KYAML::Any)
     docs = [] of KYAML::Any
     parse_all(input, strict: strict) { |doc| docs << doc }
     docs
   end
 
-  # Parses a single K/YAML doc, returning KYAML::Doc`.
+  # Parse one doc from **input** and retain its comments. **strict** uses the rules as `KYAML.parse`.
   #
-  # This is the comment-preserving entrypoint. The returned doc exposes its root and comments through detached snapshot copies.
-  #
-  # If you don't need comments then use `KYAML.parse` instead.
-  #
-  # Follows the same lenient/strict modes as `parse`.
+  # The root and comments are isolated snapshots accessible through `KYAML::Doc#root` and `KYAML::Doc#comments`.
   def self.parse_doc(input : String | IO, *, strict : Bool = false) : KYAML::Doc
     text = input.is_a?(IO) ? input.gets_to_end : input
     yaml_doc = YAML::Nodes.parse(text)
     node = yaml_doc.nodes.first? || empty_scalar
     Validator.validate(node, strict)
     root = KYAML::Any.new(YAML::ParseContext.new, node)
-    KYAML::Doc.from_parsed(root, KYAML::CommentScanner.scan(text), yaml_doc)
+    KYAML::Doc.from_parsed(root, KYAML::CommentScanner.scan(text), yaml_doc, text.lines)
   rescue ex : YAML::ParseException
     raise KYAML::ParseError.new(
       ex.message || "YAML parse error",
@@ -75,16 +66,14 @@ module KYAML
     )
   end
 
-  # Parses a multi-doc K/YAML stream, block variant.  Yields each doc as a `KYAML::Doc`.
-  # Each doc owns only its own comments, the scanner partitions the full comment list per doc by `---` separator.
+  # Yield each doc from **input** with its comments and in order. **strict** uses the rules as `KYAML.parse`.
   #
-  # Each doc is validated independently, a violation raised in doc N raises immediately and does not yield docs 0..N-1 back to the block.
-  #
-  # If you don't need comments then use `KYAML.parse_all` instead.
+  # Each doc is in the stream is validated before being yielded, raising on any YAML syntax errors before yield.
   def self.parse_all_docs(input : String | IO, *, strict : Bool = false, & : KYAML::Doc ->) : Nil
     text = input.is_a?(IO) ? input.gets_to_end : input
     comments = KYAML::CommentScanner.scan(text)
     yaml_docs = YAML::Nodes.parse_all(text)
+    source_lines = text.lines
 
     starts = yaml_docs.map(&.start_line)
     # Bucket comments by doc index so they can be passed to `KYAML::Doc` constructor and paired with its associated `KYAML::Any` content
@@ -97,12 +86,11 @@ module KYAML
       doc_buckets[idx] << cmt unless doc_buckets.empty?
     end
 
-    # stop delegating to `parse_all` since we need the per-doc YAML::Nodes::Document for comment classification
     yaml_docs.each_with_index do |yaml_doc, i|
       node = yaml_doc.nodes.first? || empty_scalar
       Validator.validate(node, strict)
       root = KYAML::Any.new(YAML::ParseContext.new, node)
-      yield KYAML::Doc.from_parsed(root, doc_buckets[i], yaml_doc)
+      yield KYAML::Doc.from_parsed(root, doc_buckets[i], yaml_doc, source_lines)
     end
   rescue ex : YAML::ParseException
     raise KYAML::ParseError.new(
@@ -112,19 +100,15 @@ module KYAML
     )
   end
 
-  # Parses a multi-doc K/YAML stream, non-block variant. If you don't need comments then use `KYAML.parse_all` instead.
-  #
-  # Returns an `Array(KYAML::Doc)` of all parsed docs.
+  # Parse all K/YAML **input** docs in order with their comments.  **strict** uses the rules as `KYAML.parse`.
   def self.parse_all_docs(input : String | IO, *, strict : Bool = false) : Array(KYAML::Doc)
     docs = [] of KYAML::Doc
     parse_all_docs(input, strict: strict) { |doc| docs << doc }
     docs
   end
 
-  # Returns an empty scalar node.
-  #
-  # `YAML::Nodes.parse("")` returns a doc with no nodes. To ensure that `KYAML::Any.new(ctx, node)`  parses to `Nil` intead of raising, we have to create a dummy plain scalar node.
-  # Mirrors stdlibs `parse_yaml` helper behavior
+  # Create a dummy plain empty scalar that resolves as `nil` when a doc has no root node.
+  # :nodoc:
   private def self.empty_scalar : YAML::Nodes::Scalar
     scalar = YAML::Nodes::Scalar.new("")
     scalar.style = YAML::ScalarStyle::PLAIN

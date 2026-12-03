@@ -2,11 +2,9 @@ require "./any"
 require "./emitter"
 
 module KYAML
-  # Emits an arbitrary basic typed *object* as KYAML to *io*.
+  # Write **object** as bare KYAML without a doc header to **io**.
   #
-  # Accepts scalar and collection types and normalizes them into the `KYAML::Any::Type` union, delegating to the `KYAML::Emitter`.
-  #
-  # Structs are out of scope here, use the (pending) `KYAML::Serializable` instead.
+  # Accepts supported scalars, `KYAML::Any`, arrays, and hashes. Use `KYAML::Serializable` for field-based serialization of classes and structs.
   def self.emit(object, io : IO) : Nil
     Emitter.new(io).emit(normalize(object))
   end
@@ -16,9 +14,9 @@ module KYAML
     String.build { |io| emit(object, io) }
   end
 
-  # Emits each element of *objects* as its own KYAML doc to *io*.
+  # Write each element of **objects** to **io** as a separate KYAML doc with a `---` header.
   #
-  # An empty collection generates no output.
+  # Write nothing if **objects** is empty.
   def self.emit_all(objects : Enumerable, io : IO) : Nil
     objects.each do |object|
       io << "---\n"
@@ -32,7 +30,7 @@ module KYAML
     String.build { |io| emit_all(objects, io) }
   end
 
-  # Normalizes a basic typed value into the `KYAML::Any::Type` union so the emitter can render it. Recurses through Arrays and Hashes.
+  # Convert **value** for emission. Collection overloads recurse into array elements and hash values and stringify hash keys.
   def self.normalize(value : Nil) : KYAML::Any::Type
     nil
   end
@@ -77,7 +75,6 @@ module KYAML
   end
 end
 
-# TODO: Probably remove when Serializable is implemented?
 class Object
   # Emits `self` as KYAML to *io*.
   def to_kyaml(io : IO) : Nil

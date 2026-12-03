@@ -5,13 +5,9 @@ require "./error"
 module KYAML::Validator
   extend self
 
-  # Walks a YAML node tree and validates it against KYAML rules, raising on violations.
+  # Validate the YAML value rooted at **node** against KYAML rules. Stop and raise at the first violation.
   #
-  # Lenient mode (`strict: false`): only enforces that mapping keys are scalars. Raises `KYAML::NonStringKeyError` otherwise.
-  #
-  # Strict mode (`strict: true`): rejects block-style sequences+mappings, block scalars (`|`, `>`), YAML tags, anchors, and aliases.
-  #
-  # Raises on the first violation found walking the tree.
+  # Non-scalar mapping keys raise `KYAML::NonStringKeyError` in both lenient and strict mode. In **strict** mode, non-flow collections, literal (`|`) or folded (`>`) scalars, explicit tags, anchors, and aliases also raise `KYAML::StrictError`.
   def validate(node : YAML::Nodes::Node, strict : Bool = false) : Nil
     case node
     when YAML::Nodes::Alias
@@ -41,11 +37,9 @@ module KYAML::Validator
     end
   end
 
-  # This check is always-on (across both lenient- and strict-mode)
+  # Mapping **key**s must always be scalars across both lenient- and strict-modes.
   #
-  # Mapping keys must always be scalars (KYAML's JSON compatibility constraint).
-  #
-  # Otherwise raises a `NonStringKeyError`.
+  # Otherwise raise a `KYAML::NonStringKeyError`.
   private def check_string_key(key : YAML::Nodes::Node) : Nil
     return if key.is_a?(YAML::Nodes::Scalar)
     raise NonStringKeyError.new(

@@ -2,15 +2,16 @@ require "yaml"
 require "./any"
 require "./comment"
 require "./error"
+require "./importer"
 require "./owned"
 require "./source_clone"
 
 module KYAML
-  # A kyaml doc that owns its values, comments, and source information.
-  # Assignment shares the doc, reads return detached snapshots, and `#clone` creates an isolated copy.
-  # Assignment and argument passing share this instance. Equality and hashing use reference identity.
+  # Own a KYAML document's values, comments, and any retained source YAML metadata.
+  #
+  # Use `#root` and `#comments` to read detached snapshots of just that data, or `#clone` for a full independent copy of the document.
   class Doc
-    # Temp storage for parsed docs and non-editable handbuilt docs.
+    # Store the root value, comments, source nodes, and diagnostic info for a non-editable document.
     # :nodoc:
     class LegacyState
       protected getter root : KYAML::Any
@@ -30,7 +31,7 @@ module KYAML
       )
       end
 
-      # Copy values, comments, source nodes, and classification diagnostics.
+      # Copy values, comments, source nodes, and diagnostics.
       def clone : LegacyState
         LegacyState.new(
           @root.clone,
@@ -45,10 +46,7 @@ module KYAML
 
     @state : Owned::Tree | LegacyState
 
-    # Construct an isolated copy of **root** and **comments**.
-    #
-    # Empty comments still produce an owned, editable doc.
-    # But providing comments without source nodes makes the doc uneditable.
+    # Initialize a new Doc that owns copies of **root** and **comments**. Nonempty comments make the document non-editable and are omitted from output.
     def initialize(root : KYAML::Any, comments : Array(KYAML::Comment))
       if comments.empty?
         @state = Owned::Tree.from_any(root)
@@ -65,18 +63,38 @@ module KYAML
       end
     end
 
-    # Internally accept state already owned by this doc.
+    # Adopt **state** without copying it.
     # :nodoc:
     protected def initialize(@state : Owned::Tree | LegacyState)
     end
 
-    # Build a doc from parsed values in **root**, parsed **comments**, and the YAML source document **yaml_doc** to preserve source info.
+    # Import **root** and assign **comments** using the actual **source_lines** extracted from **yaml_doc** as reference context.
+    #
+    # Return a non-editable doc if the import is unsupported.
+    # :nodoc:
     protected def self.from_parsed(
       root : KYAML::Any,
       comments : Array(KYAML::Comment),
       yaml_doc : YAML::Nodes::Document,
+      source_lines : Array(String),
     ) : Doc
-      new(LegacyState.new(root, comments, yaml_doc))
+      case result = Importer.import(root, comments, yaml_doc, source_lines)
+      when Owned::Tree
+        new(result)
+      when Importer::Rejected
+        new(LegacyState.new(
+          root,
+          comments,
+          yaml_doc,
+          result.reason,
+          result.line,
+          result.column
+        ))
+      when Nil
+        new(LegacyState.new(root, comments, yaml_doc))
+      else
+        raise ArgumentError.new("Unexpected doc import result")
+      end
     end
 
     # :nodoc:
@@ -84,8 +102,7 @@ module KYAML
       @state
     end
 
-    # Getter returns a detached root snapshot with isolated nested containers.
-    # Each call returns a new isolated snapshot whose mutation can't affect this doc or another snapshot.
+    # Return a fresh detached root snapshot with isolated nested containers. Repeated calls return fresh isolated snapshots.
     def root : KYAML::Any
       case state = @state
       when Owned::Tree
@@ -95,19 +112,19 @@ module KYAML
       end
     end
 
-    # Getter returns a new isolated comment array in emission order.
-    # Legacy docs keep source order.
-    # Each call returns a new isolated snapshot whose mutation can't affect this doc or another snapshot.
+    # Return a detached snapshot of comments stored in emission order.
+    #
+    # Legacy docs store comments in their original captured/provided order.
     def comments : Array(KYAML::Comment)
       case state = @state
       when Owned::Tree
-        [] of KYAML::Comment
+        state.comments
       else
         state.comments.dup
       end
     end
 
-    # Return an isolated doc preserving the values, order, comments, coordinates, and classification. No mutable state is shared with this doc.
+    # Create an isolated copy of the doc preserving values, order, comments, source metadata, and editability. No mutable state is shared.
     def clone : Doc
       Doc.new(@state.clone)
     end
@@ -122,7 +139,9 @@ module KYAML
       KYAML.emit_doc(self)
     end
 
-    # Hide dup as a shallow copy would share state. Callers have to use `clone` and make a deep copy.
+    # Shallow-copy the source doc. Keep shallow copying private to avoid allowing mutable state sharing.
+    #
+    # Use `#clone` instead.
     private def dup : Doc
       super
     end
