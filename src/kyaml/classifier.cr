@@ -2,7 +2,7 @@ require "yaml"
 require "./any"
 require "./comment"
 
-# Example yaml doc with representative comment classifications below:
+# Example YAML with the legacy comment classifications:
 # ```
 # # header on doc
 # ---
@@ -10,25 +10,24 @@ require "./comment"
 # outer:
 #   foo: 1 # trailing on foo
 #   bar: 2
-#   # tail on bar
+#   # tail of the outer mapping
 # # leading on baz
 # baz: 3
-# ````
+# ```
 
 module KYAML
-  # Comments classified at emit time, ready for the emitter to consult.
-  # Lookup tables are keyed by `YAML::Nodes::Node` object identity.
+  # Look up comments by node source identity during legacy emission time. Names the specific buckets of comment locations.
   #
-  # No longer a supported interface.
+  # Not a supported public interface.
   # :nodoc:
   struct ClassifiedComments
-    # header` is flat since a doc has at most one header position above its `---`
+    # Return comments above both the doc `---` delimiter and root start lines.
     getter header : Array(KYAML::Comment)
-    # leading is a list per node, since multiple comments can stack above a node
+    # Return leading comments grouped by the node they precede.
     getter leading : Hash(YAML::Nodes::Node, Array(KYAML::Comment))
-    # trailing is a single comment per node, since there can only be one trailing comment per source line
+    # Return at most a single trailing comment per node.
     getter trailing : Hash(YAML::Nodes::Node, KYAML::Comment)
-    # tail is a list per container node, holding comments after the last child
+    # Return a list of tail comments grouped by their owning node.
     getter tail : Hash(YAML::Nodes::Node, Array(KYAML::Comment))
     getter commented : Set(YAML::Nodes::Node)
 
@@ -46,10 +45,9 @@ module KYAML
   module Classifier
     extend self
 
-    # Classifies all *comments* against the retained *doc* node tree.
-    # Returns a `ClassifiedComments` ready for the emitter to assess.
+    # Classify **comments** against the retained **doc** source node tree for legacy emission.
     #
-    # Returns empty results if `doc` is `nil` or `comments` empty.
+    # Return an empty result if the doc, root, or comments are empty or absent.
     def classify(doc : YAML::Nodes::Document?, comments : Array(KYAML::Comment)) : ClassifiedComments
       result = ClassifiedComments.new
       return result if doc.nil? || comments.empty?
@@ -68,23 +66,18 @@ module KYAML
       result
     end
 
-    # Recursively walks the `container` node tree, classifying each child node's comments.
+    # Classify the **cmt** within the **container** node and record the comment classification **result**.
     #
-    # **Pass 1**: recurse into a child container whose range contains the comment AND where that comment respects the container child_indent
+    # Recursively walk into child collections if its line range and indentation admit the comment. Otherwise prefer a same-line trailing comment, then a leading comment on the next child, then a tail comment on the current node.
     #
-    # **Pass 2**: trailing on same line, past end column
-    #
-    # **Pass 3**: leading on next not-yet-passed child
-    #
-    # **Pass 4**: tail of this container
-    private def classify_into(cmt : KYAML::Comment, container : YAML::Nodes::Node, child_indent : Int32, result : ClassifiedComments) : Nil # ameba:disable Metrics/CyclomaticComplexity
+    # TODO: Remove the unused `_child_indent` parameter.
+    private def classify_into(cmt : KYAML::Comment, container : YAML::Nodes::Node, _child_indent : Int32, result : ClassifiedComments) : Nil # ameba:disable Metrics/CyclomaticComplexity
       units = child_units(container)
 
       units.each do |k, v|
         next unless v.is_a?(YAML::Nodes::Mapping) || v.is_a?(YAML::Nodes::Sequence)
-        # A nested container's libyaml start_line starts at its first child's line, so a comment in the gap between a mapping key and its nested value falls outside [start_line, end_line].
-        # For mappings (where k != v) use the key's end_line as the lower bound to include that gap.
-        # Sequences (where k == v) keep the element's own start_line.
+        # A nested block collection can start on its first child's line, leaving the gap after a mapping key outside its source range.
+        # For mapping entries, start on the line after the key ends to include that gap. Sequences (where k == v) keep the element's own start_line.
         lower = k.same?(v) ? v.start_line : k.end_line + 1
         if cmt.line >= lower && cmt.line <= v.end_line
           inner_indent = child_indent_of(v)
@@ -121,10 +114,9 @@ module KYAML
       (result.tail[container] ||= [] of KYAML::Comment) << cmt
     end
 
-    # Yields each child unit of a *container* as a `{key_node, value_node}` tuple.
+    # Return each of the child pairs of a **container** node as a `{key_node, value_node}` tuple, or an empty array for a non-collection.
     #
-    # For mappings: key and value pairs are distinct.
-    # For sequences: both slots hold the same node element.
+    # Pair each mapping key with its value and each sequence item with itself.
     private def child_units(container : YAML::Nodes::Node) : Array(Tuple(YAML::Nodes::Node, YAML::Nodes::Node))
       case container
       when YAML::Nodes::Mapping
@@ -141,7 +133,7 @@ module KYAML
       end
     end
 
-    # Column at which children of this container appear. Falls back to `1` for empty containers.
+    # Return the first **container** child's start column, or `1` if it has no children.
     private def child_indent_of(container : YAML::Nodes::Node) : Int32
       case container
       when YAML::Nodes::Mapping, YAML::Nodes::Sequence
@@ -152,9 +144,9 @@ module KYAML
       end
     end
 
-    # Walks the node tree, marking any container whose subtree contains a comment. Marked nodes are added to the `ClassifiedComments.commented` set.
+    # Return whether **node** was marked as commented. Legacy emission uses the marks to keep commented sequences from cuddling.
     #
-    # Used by the emitter's cuddling guard, since if a node or any of its descendants has a comment attached the emitter must not cuddle/collapse i.
+    # Add each node in **node**'s subtree that has a comment on itself or one of its own descendants to the **result**'s `commented` set.
     private def mark_commented(node : YAML::Nodes::Node, result : ClassifiedComments) : Bool
       has = result.leading.has_key?(node) ||
             result.trailing.has_key?(node) ||

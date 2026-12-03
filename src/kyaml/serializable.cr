@@ -3,21 +3,22 @@ require "./any"
 require "./builder"
 require "./error"
 
-# Per-field KYAML ser/der options: `key:`, `ignore:`
+# Configure a field's KYAML key, exclusion, converter, null emission, or presence tracking.
 annotation KYAML::Field
 end
 
 module KYAML
-  # Mixin module providing de/serialization mirroring `YAML::Serializable`.
-  # Include it in a struct/class to get `#to_kyaml` and `#from_kyaml` methods.
-  # Fields map to mapping entries in the order declared.
+  # Mixin module that gives a class or struct the ability to de/serialize KYAML.
+  # Include in the class or struct to get `.from_kyaml` and `#to_kyaml` methods for reading and writing mappings.
+  #
+  # Fields are written in declaration order. Use `KYAML::Field` to override the defaults for individual fields.
   module Serializable
-    # Type level options
+    # Set `emit_nulls: true` to include nil fields unless they are marked `ignore: true`.
     annotation Options
     end
 
     macro included
-      # Constructs an instance from a parsed K/YAML node tree.
+      # Construct an instance from the parsed K/YAML **node** tree using the active **ctx** parse context.
       def self.new(ctx : YAML::ParseContext, node : YAML::Nodes::Node)
         instance = allocate
         instance.initialize(__kyaml_ctx: ctx, __kyaml_node: node)
@@ -25,9 +26,7 @@ module KYAML
         instance
       end
 
-      # Re-establishes a field-reading constructor on every subclass to enable a subclass of a base that calls `use_kyaml_discriminator` to avoid recursing into itself.
-      #
-      # Mirrors upstread stdlib behavior.
+      # Give each subclass a field-reading constructor so discriminator dispatch does not recurs into itself.
       macro inherited
         def self.new(ctx : YAML::ParseContext, node : YAML::Nodes::Node)
           instance = allocate
@@ -37,7 +36,9 @@ module KYAML
         end
       end
 
-      # Parses *input* (K/YAML text/IO) into an instance.
+      # Parse and read K/YAML text from **input** into an instance.
+      #
+      # Raise a if the root node is missing.
       def self.from_kyaml(input : String | IO)
         ctx = YAML::ParseContext.new
         nodes = YAML::Nodes.parse(input)
@@ -47,7 +48,11 @@ module KYAML
       end
 
 
-      # Field-reading generated initializer. Reads each mapping entry into tis field via the field type's own `new(ctx, node)` constructor. Also applies renames, defaults, and nilable handling.
+      # Field-reading macro-generated initializer.
+      #
+      # Initialize fields from the annotated mapping via the field types' **node** using the **ctx** parse context and any field converters.
+      #
+      # Raise a ParseError if the **node** is not a mapping or a required field is missing.
       def initialize(*, __kyaml_ctx ctx : YAML::ParseContext, __kyaml_node node : YAML::Nodes::Node)
         {% verbatim do %}
         {% begin %}
@@ -113,8 +118,9 @@ module KYAML
       end
     end
 
-    # Emits this object as a KYAML mapping into *builder*.
-    # Honors `@[KYAML::Field(key:)]` renames, skips `ignore: true` and nil fields.
+    # Write this object's mapping to a KYAML **builder**.
+    #
+    # Use configured keys and converters, including honoring `@[KYAML::Field(key:)]` rename actions. Omit ignored fields and nil fields unless `emit_null` or `emit_nulls` is enabled.
     def to_kyaml(builder : KYAML::Builder) : Nil
       builder.mapping do
         {% begin %}
@@ -151,47 +157,43 @@ module KYAML
       end
     end
 
-    # Emits this object as KYAML to *io*
+    # Write this object as KYAML to **io**.
     def to_kyaml(io : IO) : Nil
       KYAML.build(io) { |bld| to_kyaml(bld) }
     end
 
-    # Emits this object as KYAML and returns it as a `String`.
+    # Return this object as KYAML text.
     def to_kyaml : String
       String.build { |io| to_kyaml(io) }
     end
 
-    # Set of KYAML doc keys that were present in the parsed input for fields marked with `@[KYAML::Field(presence: true)]` and populated during deserialization. Declared default keeps this auto-initialized for every constructor.
-    #
-    # Annotated with `ignore: true` so that this meta-field is never considered as a de/serializable.
+    # Access the set of input keys recorded for fields marked `@[KYAML::Field(presence: true)]`.
     @[KYAML::Field(ignore: true)]
     getter kyaml_presence = Set(String).new
 
-    # Returns true if KYAML doc *key* (post-rename) was present in the parsed input. Only meaningful for fields declared with `@[KYAML::Field(presence: true)]`, otherwise returns false.
+    # Check whether the input contained the tracked **key**, using its configured name even if its value was null.
     #
-    # Deviation from upstream YAML due to type scope and macro timing, so _presence_ is exposed through this predicate.
+    # Only meaningful for fields declared with `@[KYAML::Field(presence: true)]`
     def kyaml_present?(key : String) : Bool
       kyaml_presence.includes?(key)
     end
 
-    # Hook invoked at the end of deser, after all fields are assigned.
-    # Override her to derive computed fields or validate cross-field invariants.
+    # Hook invoked at the end of deserialization, which is after all fields are assigned.
     #
-    # No-op by default, exists to be overridden through the ancestor chain.
+    # Override to compute derived values or validate fields after deserialization assigns them.
     protected def after_initialize
     end
 
-    # HOok invoked at tail of `to_kyaml(builder` inside the mapping but after all declared fields are emitted.
+    # Override to add entries to the open mapping in **builder** after the declared fields.
     #
-    # No-op by default, exists so that `KYAML::Serializable::Unmapped` can override it to append captured unknown keys so they round-trip.
+    # Exists so that `KYAML::Serializable::Unmapped` can override it to append captured unknown keys so they don't get lost in a round-trip.
     protected def on_to_kyaml(builder : KYAML::Builder) : Nil
     end
 
-    # Hook invoked once per mapping key that matches undeclared fields.
-    # Lenient mode ignores unknown keys.
-    # Include `KYAML::Serializable::Strict` to reject them, or `KYAML::Serializable::Unmapped` to capture them.
+    # Override hook to act on a scalar **key** that does not match a readable field.
+    # Use **key_node** for the key's source location and **ctx** to deserialize **value_node**.
     #
-    # Defined in module body so the variant (strict, unmapped) modes below can override through the ancestor chain.
+    # The default lenient mode ignores unknown keys. Include `Strict` to reject them or `Unmapped` to retain them.
     protected def on_unknown_kyaml_attribute(
       ctx : YAML::ParseContext,
       key : String,
@@ -200,9 +202,9 @@ module KYAML
     ) : Nil
     end
 
-    # Enables polymorphic deserialization (choosing a runtime type from an imported data field) via `use_kyaml_discriminator`.
+    # Choose a concrete subtype from **mapping** using the input key **field**'s scalar value.
     #
-    # Call it in an abstract base type that includes `KYAML::Serializable`. *field* is the discriminator key, and *mapping* maps each discriminator value to the concrete subtype to generate.
+    # Use in a base type that includes `KYAML::Serializable` and pass in a hash or named tuple literal. Deserialization fails if the discriminator is missing, is not scalar, or is not included in **mapping**.
     #
     # ```
     # abstract class Shape
@@ -216,6 +218,9 @@ module KYAML
       {% mapping.raise "mapping arg must be a HashLiteral or NamedTupleLiteral, not #{mapping.class_name.id}" %}
     {% end %}
 
+      # Construct the subtype selected by the discriminator in **node** using the active parse context **ctx**.
+      #
+      # Raise a ParseError if the node is not a mapping or its discriminator is missing, is not scalar, or isn't recognized.
       def self.new(ctx : YAML::ParseContext, node : YAML::Nodes::Node)
         node_mapping = node.as?(YAML::Nodes::Mapping)
         if node_mapping.nil?
@@ -247,8 +252,7 @@ module KYAML
       end
     end
 
-    # Variant mixin: reject any mapping key that maps to undeclared fields.
-    # Include it *in addition to* `KYAML::Serializable`.
+    # Include alongside `KYAML::Serializable` to reject unknown scalar keys during deserialization.
     module Strict
       protected def on_unknown_kyaml_attribute(
         ctx : YAML::ParseContext,
@@ -260,7 +264,7 @@ module KYAML
       end
     end
 
-    # Variant mixin: capture unmapped entries into #kyaml_unmapped` instead of discarding them. Include it *in addition to* `KYAML::Serializable`.
+    # Include alongside `KYAML::Serializable` to store entries with unknown scalar keys in `#kyaml_unmapped` and write them back on serialization.
     module Unmapped
       @[KYAML::Field(ignore: true)]
       property kyaml_unmapped = Hash(String, KYAML::Any).new
@@ -274,9 +278,7 @@ module KYAML
         kyaml_unmapped[key] = KYAML::Any.new(ctx, value_node)
       end
 
-      # Re-emit captured unknown keys so Unmapped types round-trip.
-      #
-      # Each val is a `KYAML::Any` holding the parsed tree, so `field(k, v)` rewraps and the emitter renders it.
+      # Write the stored unknown key entries in `#kyaml_unmapped` to the open mapping in **builder**.
       protected def on_to_kyaml(builder : KYAML::Builder) : Nil
         kyaml_unmapped.each do |k, v|
           builder.field(k, v)
@@ -290,7 +292,7 @@ end
 # `Serializable` types override `#to_kyaml(builder)` with their generated mappings, everything else falls through to these defaults.
 
 class Object
-  # Default: emit `self` as a scalar, basic types handled via `KYAML.normalize`
+  # Write this value to **builder**.
   def to_kyaml(builder : KYAML::Builder) : Nil
     builder.scalar(self)
   end
@@ -312,7 +314,6 @@ class Hash
   # :ditto:
   def to_kyaml(builder : KYAML::Builder) : Nil
     builder.mapping do
-      # each { |k, v| builder.field(k.to_s) { v.to_kyaml(builder) } }
       each do |k, v|
         builder.field(k.to_s) do
           v.to_kyaml(builder)

@@ -1,10 +1,9 @@
 require "./any"
 require "yaml"
 
-# A comment captured from a parsed K/YAML source doc.
+# Store a YAML comment's **text** and the original one-based **line** and **column** coordinates of that comment's location marker.
 #
-# A comment stores its text and the original one-based source line and column coordinates.
-# These coordinates identify the original source position. But eventual comment placement is determined at emission time.
+# These coordinates only describe the original source location.
 struct KYAML::Comment
   getter text : String
   getter line : Int32

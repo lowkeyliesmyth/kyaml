@@ -2,53 +2,25 @@ require "json"
 require "yaml"
 require "./error"
 
-# KYAML::Any is a wrapper around all possible KYAML value types and can be used for traversing dynamic or unknown KYAML/YAML structures.
-# Mirrors the `YAML::Any` interface for familiarity.
+# KYAML::Any is a wrapper around all possible KYAML value types and is used for walking dynamic K/YAML structures safely. The interface is modeled after upstream `YAML::Any`.
 #
-# See https://github.com/crystal-lang/crystal/blob/master/src/yaml/any.cr
-#
-# ```
-# require "kyaml"
-#
-# data = KYAML.parse <<-KYAML
-#          ---
-#          {
-#            foo: {
-#              bar: {
-#                baz: ["qux", "fox"],
-#              },
-#            },
-#          }
-#          KYAML
-# data["foo"]["bar"]["baz"][0].as_s # => "qux"
-# data["foo"]["bar"]["baz"].as_a    # => [KYAML::Any("qux"), KYAML::Any("fox")]
-# ```
-#
-# Note that methods used to traverse a KYAML structure (`#[]`, `#[]?`, `#each`), always return a `KYAML::Any` to allow further traversal.
-#
-# To extract the underlying scalar to `String`, `Array`, etc., use the `as_` methods (eg `#as_s`, `#as_a`) which perform a type check against the raw underlying value.
-# Invoking `#as_s` when the underlying value is not a `String` will raise and the value is not auto-converted.
-# Nilable variants (eg `#as_i?`, `#as_s?`) return `nil` instead of raising when the type doesn't match.
+# Lookup methods return values wrapped in an Any, and `#each` yields wrapped values paired up with their indices or keys. Use the `as_*` methods to unwrap a value to a coerced type. The `?` variants return `nil` on a type mismatch.
 struct KYAML::Any
-  # All valid KYAML value types.
+  # Represent all valid KYAML value types.
   # Notable deviations from core YAML::Any:
   # - KYAML treats timestamps as quoted strings, so Time is omitted
   # - KYAML has no binary or set types, so Bytes and Set are omitted
   # - KYAML requires all map keys to be strings (JSON compatibility constraint)
-
   alias Type = Array(KYAML::Any) | Bool | Float64 | Hash(String, KYAML::Any) | Int64 | String?
 
+  # Return the underlying value without copying it.
   getter raw : Type
 
-  # Deserializes a `KYAML::Any` from a YAML node tree.
+  # Deserialize **node** into a `KYAML::Any` with **ctx** as the shared parse context.
   #
-  # This is the primary factory method for building a `KYAML::Any` from parsed YAML.
-  # It reuses stdlib `YAML::ParseContext`, `YAML::Nodes`, and `YAML::Schema::Core` for the heavy lifting.
+  # Mapping keys are read as strings, timestamp and binary text are stored as scalars, and YAML alias and merge keys are resolved.
   #
-  # - *Scalar*: delegates to `YAML::Schema::Core.parse_scalar(node)`. Deviation from YAML::Any in that KYAML treats Time and Bytes as quoted Strings.
-  # - *Sequence*: delegates to `Array(KYAML::Any).new(ctx, node)` from stdlib `from_yaml.cr`, which calls back here for each child element.
-  # - *Mapping*: delegates to `Hash(String, KYAML::Any).new(ctx, node)` which enforces String keys and uses `YAML::Schema::Core.each` for merge-key (aka `<<`) resolution.
-  # - *Alias*: resolves the anchor reference and calls back here.
+  # Raise `KYAML::ParseError` for an alias without a resolved anchor or an otherwise unsupported node type.
   def self.new(ctx : YAML::ParseContext, node : YAML::Nodes::Node)
     case node
     when YAML::Nodes::Scalar
@@ -74,25 +46,21 @@ struct KYAML::Any
     end
   end
 
-  # Create a `KYAML::Any` to wrap the given `Type`.
+  # Wrap **raw** without converting it.
   def initialize(@raw : Type)
   end
 
-  # Convert Int to Int64.
-  # Matches YAML::Any behavior.
+  # Wrap **raw** as an `Int64`. Raise on overflow.
   def self.new(raw : Int)
     new(raw.to_i64)
   end
 
-  # Convert Float to Float64.
-  # Matches YAML::Any behavior.
+  # Wrap **raw** as a `Float64`.
   def self.new(raw : Float)
     new(raw.to_f64)
   end
 
-  # Assumes underlying value is `Array` or `Hash` and returns its size.
-  #
-  # Raises otherwise.
+  # Count sequence elements or mapping entries. Raises a TypeError on other values.
   def size : Int
     case object = @raw
     when Array
@@ -104,11 +72,9 @@ struct KYAML::Any
     end
   end
 
-  # Assumes underlying value is `Array` or `Hash` and returns the element at the given *index_or_key*.
-  # Only accepts `Int` for `Array`.
-  # Only accepts `String` for `Hash`, since KYAML `Hash` keys are always `String`.
+  # Look up a value by **index_or_key**, using an integer for sequences or a string for mappings.
   #
-  # Raises otherwise.
+  # Raise on a missing key or out of bounds index, or a TypeError if the lookup type doesn't match the wrapped value type.
   def [](index_or_key : Int | String) : KYAML::Any
     case object = @raw
     when Array
@@ -128,11 +94,9 @@ struct KYAML::Any
     end
   end
 
-  # Assumes underlying value is an `Array` or a `Hash` and returns the element at the given *index_or_key*, or `nil` if either the index is out of bounds, the key is missing, or key is not a `String`.
-  # Only accepts `Int` for `Array`.
-  # Only accepts `String` for `Hash`, since KYAML `Hash` keys are always `String`.
+  # Look up a value by **index_or_key**, using an integer for sequences or a string for mappings.
   #
-  # Raises if underlying value is not an `Array` or a `Hash`.
+  # Return `nil` for a missing key, an out of bounds index, or the wrong lookup type. Raise a TypeError if the wrapped value type isn't a collection.
   def []?(index_or_key : Int | String) : KYAML::Any?
     case object = @raw
     when Array
@@ -148,11 +112,9 @@ struct KYAML::Any
     end
   end
 
-  # Traverses the depth of a structure and returns the value.
-  # Only accepts `Int` for `Array`.
-  # Only accepts `String` for `Hash`, since KYAML `Hash` keys are always `String`.
+  # Follow **index_or_key** and **subkeys** on the collection. Only accepts `Int` for a sequence` and `String` for a mapping.
   #
-  # Returns `nil` if not found.
+  # Return `nil` for a missing entry, a wrong lookup type, or a non-collection at the final lookup. Raise a `TypeError` on lookups against non-collection types.
   def dig?(index_or_key : Int | String, *subkeys) : KYAML::Any?
     self[index_or_key]?.try &.dig?(*subkeys)
   end
@@ -171,9 +133,9 @@ struct KYAML::Any
     end
   end
 
-  # Traverses the depth of a structure and returns the value, otherwise raises.
+  # Follow **index_or_key** and **subkeys** on the collection.
   #
-  # TODO: Probably need to add stricter conditionals  here
+  # Raise if a lookup fails.
   def dig(index_or_key : Int | String, *subkeys) : KYAML::Any
     self[index_or_key].dig(*subkeys)
   end
@@ -183,13 +145,9 @@ struct KYAML::Any
     self[index_or_key]
   end
 
-  # Iterates over underlying `Array` or `Hash`, yielding two values per iteration.
+  # Yield each collection's index or key followed by the wrapped `KYAML::Any` value.
   #
-  # `Array`: yields  index and element as `(Int32, KYAML::Any)` pairs. Use `_` to discard index (eg. any.each { |_, elem| ... })
-  # `Hash`: yields key and value as `(String, KYAML::Any)` pairs.
-  #
-  # Note: The block's first parameter is typed `Int32 | String` and may require `.as(...)` in strict-typed call sites.
-  # Raises if underlying value is neither `Array` nor `Hash`.
+  # The block's first arg is an `Int32 | String`. Raise a TypeError if the wrapped value is not a collection.
   def each(&) : Nil
     case object = @raw
     when Array
@@ -205,76 +163,52 @@ struct KYAML::Any
     end
   end
 
-  # Checks that the underlying value is `nil`, and returns `nil`.
-  #
-  # Otherwise raises.
+  # Assert that the wrapped value is `nil`, or raise for any other value.
   def as_nil : Nil
     @raw.as(Nil)
   end
 
-  # Checks that the underlying value is `Bool`, and returns its value.
-  #
-  # Otherwise raises.
+  # Return the wrapped boolean, or raise on a type mismatch.
   def as_bool : Bool
     @raw.as(Bool)
   end
 
-  # Checks that the underlying value is a `Bool`, and returns its value.
-  #
-  # Otherwise returns `nil`.
+  # Return the wrapped boolean, or `nil` on a type mismatch.
   def as_bool? : Bool?
     as_bool if @raw.is_a?(Bool)
   end
 
-  # Checks that the underlying value is a `String`, and returns its value.
-  #
-  # Otherwise raises.
+  # Return the wrapped string, or raise on a type mismatch.
   def as_s : String
     @raw.as(String)
   end
 
-  # Checks that the underlying value is a `String`, and returns its value.
-  #
-  # Otherwise returns `nil`.
+  # Return the wrapped string, or `nil` on a type mismatch.
   def as_s? : String?
     @raw.as?(String)
   end
 
-  # Checks that the underlying value is `Int64`, and returns its value.
-  #
-  # Otherwise raises.
-
+  # Return the wrapped int, or raise on a type mismatch.
   def as_i64 : Int64
     @raw.as(Int64)
   end
 
-  # Checks that the underlying value is `Int64`, and returns its value.
-  #
-  # Otherwise returns `nil`.
+  # Return the wrapped int, or `nil` on a type mismatch.
   def as_i64? : Int64?
     @raw.as?(Int64)
   end
 
-  # Checks that the underlying value is `Int64` and returns its value as `Int32`.
-  # Matches YAML::Any behavior.
-  #
-  # Otherwise raises.
+  # Convert the wrapped int, or raise on a type mismatch or overflow.
   def as_i : Int32
     @raw.as(Int64).to_i
   end
 
-  # Checks that the underlying value is `Int64` and returns its value as `Int32`.
-  # Matches YAML::Any behavior.
-  #
-  # Otherwise returns `nil`.
+  # Convert the wrapped int, or return `nil` for a non-int. Raise on overflow.
   def as_i? : Int32?
     as_i if @raw.is_a?(Int64)
   end
 
-  # Checks that the underlying value is `Float64` (or `Int64`) and returns its value.
-  # Matches YAML::Any behavior, accepts `Int` and converts to `Float` for convenience.
-  #
-  # Otherwise raises
+  # Return the wrapped float or convert a wrapped int. Raise for non-numeric values.
   def as_f : Float64
     case raw = @raw
     when Int
@@ -284,9 +218,7 @@ struct KYAML::Any
     end
   end
 
-  # Checks that the underlying value is `Float64` (or `Int64`) and returns its value.
-  #
-  # Otherwise returns `nil`.
+  # Return the wrapped float or convert a wrapped int. Return `nil` for non-numeric values.
   def as_f? : Float64?
     case raw = @raw
     when Int
@@ -296,9 +228,7 @@ struct KYAML::Any
     end
   end
 
-  # Checks that the underlying value is `Float64` (or `Int64`), and returns its value as `Float32`.
-  #
-  # Otherwise returns `nil`.
+  # Convert the wrapped float or int. Return `nil` for a non-numeric value.
   def as_f32? : Float32?
     case raw = @raw
     when Int
@@ -308,40 +238,32 @@ struct KYAML::Any
     end
   end
 
-  # Checks that the underlying value is `Array` and returns its value.
-  #
-  # Otherwise raises.
+  # Return the wrapped sequence, or raise on a type mismatch.
   def as_a : Array(KYAML::Any)
     @raw.as(Array)
   end
 
-  # Checks that the underlying value is `Array` and returns its value.
-  #
-  # Otherwise returns `nil`.
+  # Return the wrapped sequence, or `nil` on a type mismatch.
   def as_a? : Array(KYAML::Any)?
     @raw.as?(Array)
   end
 
-  # Checks that the underlying value is `Hash` and returns its value.
-  # Deviation from YAML::Any: KYAML `Hash` requires string keys.
-  #
-  # Otherwise raises.
+  # Return the wrapped mapping, or raise on a type mismatch.
   def as_h : Hash(String, KYAML::Any)
     @raw.as(Hash)
   end
 
-  # Checks that the underlying value is `Hash` and returns its value.
-  # Deviation from YAML::Any: KYAML `Hash` requires string keys.
-  #
-  # Otherwise returns `nil`.
+  # Return the wrapped mapping without copying it, or `nil` on a type mismatch.
   def as_h? : Hash(String, KYAML::Any)?
     @raw.as?(Hash)
   end
 
+  # Write the inspect representation of the underlying unwrapped value to **io**.
   def inspect(io : IO) : Nil
     @raw.inspect(io)
   end
 
+  # Write the string representation of the wrapped value to **io**.
   def to_s(io : IO) : Nil
     @raw.to_s(io)
   end
@@ -351,12 +273,12 @@ struct KYAML::Any
     @raw.pretty_print(pp)
   end
 
-  # Returns `true` if both `self` and *other's* raw object are equal
+  # Compare the wrapped value with **other**s unwrapped value.
   def ==(other : KYAML::Any) : Bool
     raw == other.raw
   end
 
-  # Returns `true` if the raw object is equal to *other*.
+  # Compare the wrapped value with **other**.
   def ==(other) : Bool
     raw == other
   end
@@ -364,33 +286,32 @@ struct KYAML::Any
   # See `Object#hash(hasher)`
   def_hash raw
 
-  # emits this value as KYAML to the given IO
+  # Emit this value as KYAML to the given IO.
   def to_kyaml(io : IO) : Nil
     KYAML.emit(raw, io)
   end
 
-  # emits this value as KYAML and returns it as a string
+  # Emit this value as KYAML and returns it as a string.
   def to_kyaml : String
     KYAML.emit(raw)
   end
 
-  # emits this value as JSON
+  # Emits this value as JSON.
   def to_json(builder : JSON::Builder) : Nil
     raw.to_json(builder)
   end
 
-  # Returns a new KYAML::Any instance with the `raw` value `dup`ed
+  # Wrap a shallow copy of the underlying value.
   def dup
     KYAML::Any.new(raw.dup)
   end
 
-  # Return a new KYAML::Any instance with the `raw` value deep-copied.
+  # Wrap a deep copy of the underlying value.
   def clone
     KYAML::Any.new(raw.clone)
   end
 
-  # Forwards `to_json_object_key` to raw, if it responds to that method.
-  # Otherwise Raises `JSON::Error`
+  # Convert the wrapped value to a JSON object key, or raise `JSON::Error` if it's unsupported.
   def to_json_object_key : String
     raw = @raw
     if raw.responds_to?(:to_json_object_key)
@@ -401,50 +322,50 @@ struct KYAML::Any
   end
 end
 
-# Equality extensions to allow `value == kyaml_any` comparison.
-# Matches the upstream YAML::Any stdlib patterns, but deviates in implementation.
-#  Upstream defines `===` only on `Object` and does not unwrap `raw` before the `is_a?` check. Switched here to define override on `Class` so that case-equality unwraps to `raw` when receiver is a Type.
-# Why? `Class#===(other)` shadows `Object#===(other)`, requiring overriding on Class instead.
 class Class
+  # Check whether the value wrapped by **other** is an instance of this type.
   def ===(other : KYAML::Any)
     self === other.raw
   end
 end
 
 struct Value
+  # Compare with the value wrapped by **other**.
   def ==(other : KYAML::Any)
     self == other.raw
   end
 end
 
 struct Struct
+  # Compare with the value wrapped by **other**.
   def ==(other : KYAML::Any)
     self == other.raw
   end
 end
 
 class Reference
+  # Compare with the value wrapped by **other**.
   def ==(other : KYAML::Any)
     self == other.raw
   end
 end
 
 class Array
+  # Compare with the value wrapped by **other**.
   def ==(other : KYAML::Any)
     self == other.raw
   end
 end
 
 class Hash
+  # Compare with the value wrapped by **other**.
   def ==(other : KYAML::Any)
     self == other.raw
   end
 end
 
-# Deviation from stdlib `YAML::Any`: upstream.
-# $~ = $~` raises `NilAssertionError` when the regex didn't match, so guard it.
-# The `if value` guard skips propagation on a match failure, so now the falsey path returns clean.
 class Regex
+  # Match against the value wrapped by **other** and propagate match data only on successful match.
   def ===(other : KYAML::Any)
     value = self === other.raw
     $~ = $~ if value

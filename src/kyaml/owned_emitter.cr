@@ -3,17 +3,19 @@ require "./scalar"
 require "./error"
 
 module KYAML
-  # Internal renderer for owned doc values.
+  # Render owned nodes and their comments as KYAML.
   # :nodoc:
   class OwnedEmitter
     @indent : Int32
 
-    # Create an emitter that writes rendered YAML to **io**.
+    # Create an emitter that writes KYAML to **io**.
     def initialize(@io : IO)
       @indent = 0
     end
 
-    # Write **node** to the configured IO using the current indentation.
+    # Write **node** without a doc separator.
+    #
+    # Raise if **node** is not a scalar, mapping, or sequence.
     def emit(node : Owned::Node) : Nil
       case node
       when Owned::Scalar
@@ -27,7 +29,7 @@ module KYAML
       end
     end
 
-    # Emit a full doc comprised of **tree** root wrapped by header, separator, and newlines.
+    # Write the doc. Specifically the **tree**'s header comments, then the `---` doc delineator, the root, and a newline.
     def emit_doc(tree : Owned::Tree) : Nil
       tree.header.each do |comment|
         @io << '#' << comment.text << '\n'
@@ -37,7 +39,7 @@ module KYAML
       @io << '\n'
     end
 
-    # Write **mapping** to the configured IO.
+    # Write **mapping** in entry order with its comments.
     private def emit_mapping(mapping : Owned::Mapping) : Nil
       if mapping.entries.empty? && mapping.tail.empty?
         @io << "{}"
@@ -62,7 +64,9 @@ module KYAML
       @io << '}'
     end
 
-    # Write **sequence** to the configured IO, inline when cuddleable otherwise indented.
+    # Write a cuddled **sequence** when eligible, otherwise start each element on a new indented line.
+    #
+    # An empty sequence is `[]`, but raises if it has tail comments.
     private def emit_sequence(sequence : Owned::Sequence) : Nil
       if sequence.elements.empty?
         unless sequence.tail.empty?
@@ -97,7 +101,9 @@ module KYAML
       end
     end
 
-    # Return if **sequence** can be rendered inline as cuddled elements or not.
+    # Can **sequence** be rendered inline as cuddled elements or not.
+    #
+    # The outer sequence's tail comments and comments attached directly to its elements prevent cuddling. A mapping with only tail comments does not render as `{}`.
     private def cuddleable?(sequence : Owned::Sequence) : Bool
       return false unless sequence.tail.empty?
       has_comments = sequence.elements.any? { |elem| !elem.leading.empty? || !elem.trailing.empty? }
@@ -131,7 +137,7 @@ module KYAML
       @indent.times { @io << "  " }
     end
 
-    # Emit **comments** to IO.
+    # Write **comments** on separate lines at the current indentation.
     private def emit_comments(comments : Array(KYAML::Comment)) : Nil
       comments.each do |comment|
         write_indent
@@ -139,7 +145,7 @@ module KYAML
       end
     end
 
-    # Emit trailing **comments** to IO.
+    # Write the first of **comments** on the current line and indent each remaining comment on its own line.
     private def emit_trailing(comments : Array(KYAML::Comment)) : Nil
       comments.each_with_index do |comment, index|
         if index.zero?

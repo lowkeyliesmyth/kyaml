@@ -6,13 +6,15 @@ module KYAML
   module SourceClone
     extend self
 
-    # Return an isolated copy of **source**, retaining metadata and alias relationships.
+    # Deep-copy **source**, preserving metadata, styles, and alias links.
+    #
+    # Raise if the graph contains an unsupported node type.
     def clone(source : YAML::Nodes::Document) : YAML::Nodes::Document
       copies = {} of YAML::Nodes::Node => YAML::Nodes::Node
       copy_node(source, copies).as(YAML::Nodes::Document)
     end
 
-    # Copy **source** node into **copies** hash, preserving shared nodes and cycles in the graph.
+    # Reuse or record the copy of **source** in **copies** to preserve its graph sharing and cycles.
     private def copy_node(
       source : YAML::Nodes::Node,
       copies : Hash(YAML::Nodes::Node, YAML::Nodes::Node),
@@ -63,7 +65,7 @@ module KYAML
       end
     end
 
-    # Copy the metadata from **source** node to the **copy** node
+    # Copy tags, anchors, and source coordinate metadata from **source** to **copy**.
     private def copy_metadata(source : YAML::Nodes::Node, copy : YAML::Nodes::Node) : Nil
       copy.tag = source.tag
       copy.anchor = source.anchor

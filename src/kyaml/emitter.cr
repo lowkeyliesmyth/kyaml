@@ -8,18 +8,18 @@ require "./scalar"
 require "yaml"
 
 module KYAML
-  # Renders KYAML values (`KYAML::Any::Type` union) as KYAML spec-compliant text.
+  # Render bare KYAML text values without full document header framing.
   class Emitter
-    # Creates an emitter writing to **io**.
+    # Create an emitter that writes to **io**.
     #
-    # The optional classified-comment arg  is an internal detail that will be removed shortly.
+    # The **comments** lookup is for internal legacy doc emission.
     def initialize(@io : IO, @comments : ClassifiedComments = ClassifiedComments.new)
       @indent = 0
     end
 
-    # Emit **value** as bare KYAML.
+    # Write **value** as bare KYAML compliant text without a document header.
     #
-    # The optional source-node arg is an internal detail that will be removed shortly.
+    # The optional **source** node is for internal legacy comment lookup.
     def emit(value : KYAML::Any::Type, source : YAML::Nodes::Node? = nil) : Nil
       case value
       in Nil                      then Scalar.write(@io, value, @indent)
@@ -32,7 +32,7 @@ module KYAML
       end
     end
 
-    # Emit **array** to `Emitter.io` with formatted indentation, preserving comments when provided from **source**.
+    # Write **array** as a sequence, using **source** for legacy comment lookup.
     private def emit_sequence(array : Array(KYAML::Any), source : YAML::Nodes::Node? = nil) : Nil
       if array.empty?
         @io << "[]"
@@ -46,9 +46,7 @@ module KYAML
       end
     end
 
-    # Emits *array* as a multiline sequence with each element on its own indented line to `Emitter.io`.
-    #
-    # Internal method called by `Emitter.emit_sequence`
+    # Write each element of **array** uncuddled on its own indented line, using **source** for element and tail comments.
     private def emit_uncuddled_sequence(array : Array(KYAML::Any), source : YAML::Nodes::Node? = nil) : Nil
       seq = source.as?(YAML::Nodes::Sequence)
       @io << "[\n"
@@ -68,9 +66,9 @@ module KYAML
       @io << ']'
     end
 
-    # Emits *array* as a multiline sequence with each element cuddled together on the same line to `Emitter.io`.
+    # Cuddle up adjacent elements of **array** with a `, ` on the same line.
     #
-    # Internal method called by `Emitter.emit_sequence`
+    # Optional **source** nodes are passed along for legacy comment lookup to skip cuddling during emission if a subtree has a comment.
     private def emit_cuddled_sequence(array : Array(KYAML::Any), source : YAML::Nodes::Node? = nil) : Nil
       seq = source.as?(YAML::Nodes::Sequence)
       @io << '['
@@ -81,9 +79,9 @@ module KYAML
       @io << ']'
     end
 
-    # Assess if **array** elements from the **source** node should be cuddled together on the same line. Elements can't be cuddled if source subtree has any comments.
+    # Check if a nonempty **array**'s elements from the **source**node can be cuddled together on the same line.
     #
-    # Return true if they should be cuddled, otherwise returns false.
+    # Cuddling is rejected if a subtree in **source** is marked as containing comments.
     private def cuddleable?(array : Array(KYAML::Any), source : YAML::Nodes::Node? = nil) : Bool
       # A sequence whose source subtree has any comment cannot be collapsed
       return false if source && @comments.commented.includes?(source)
@@ -107,9 +105,7 @@ module KYAML
       end
     end
 
-    # Emits any leading ocmment lines attached to *source*, each on its own indented line above the node.
-    #
-    # No-op when *source* is nil or has no leading comments.
+    # Write any leading comments above the **source** node, each on its own indented line.
     private def emit_leading(source : YAML::Nodes::Node?) : Nil
       return if source.nil?
       @comments.leading[source]?.try &.each do |cmt|
@@ -118,9 +114,7 @@ module KYAML
       end
     end
 
-    # Emits any trailing comment attached to *source* on the current line.
-    #
-    # No-op when *source* is nil or has no trailing comments.
+    # Append any trailing comment to the **source** node without ending the line.
     private def emit_trailing(source : YAML::Nodes::Node?) : Nil
       return if source.nil?
       cmt = @comments.trailing[source]?
@@ -128,9 +122,7 @@ module KYAML
       @io << " #" << cmt.text
     end
 
-    # Emits any tail comment attached to a container *source*, each on its own indented line before the container's closing bracket.
-    #
-    # No-op when *source* is nil or has no tail comments.
+    # Write any tail comments on the **source** node as indented lines before the closing delimiter.
     private def emit_tail(source : YAML::Nodes::Node?) : Nil
       return if source.nil?
       @comments.tail[source]?.try &.each do |cmt|
@@ -144,7 +136,7 @@ module KYAML
       @indent.times { @io << "  " }
     end
 
-    # Emit **hash** as an indented mapping to `Emitter.io`, preserving comments when provided from **source**.
+    # Write **hash** as an indented mapping, optionally using **source** for legacy comment lookup and preservation.
     private def emit_mapping(hash : Hash(String, KYAML::Any), source : YAML::Nodes::Node? = nil) : Nil
       if hash.empty?
         @io << "{}"
@@ -176,17 +168,17 @@ module KYAML
 
   # Module-level convenience methods for emitting KYAML values.
 
-  # Emits *value* as KYAML to *io*
+  # Emit bare KYAML **value** to **io**.
   def self.emit(value : KYAML::Any::Type, io : IO) : Nil
     Emitter.new(io).emit(value)
   end
 
-  # Emits *value* as KYAML and returns it as a `String`
+  # Render **value** as bare KYAML.
   def self.emit(value : KYAML::Any::Type) : String
     String.build { |io| emit(value, io) }
   end
 
-  # Emit **doc** containing any perserved comments as a complete KYAML document to **IO**.
+  # Write **doc** to **io** with a `---` header, supported comments, and a final closing newline.
   def self.emit_doc(doc : KYAML::Doc, io : IO) : Nil
     case state = doc.state
     when Owned::Tree
@@ -205,17 +197,17 @@ module KYAML
     end
   end
 
-  # Emit **doc** as a complete KYAML document and returns it as a `String`.
+  # Write **doc** as a complete KYAML document.
   def self.emit_doc(doc : KYAML::Doc) : String
     String.build { |io| emit_doc(doc, io) }
   end
 
-  # Emit each `KYAML::Doc` in **docs** as a complete KYAML document to **io**.
+  # Write **docs** to **io** as complete KYAML docs in iteration order, each with a `---` header.
   def self.emit_all_docs(docs : Enumerable(KYAML::Doc), io : IO) : Nil
     docs.each { |doc| emit_doc(doc, io) }
   end
 
-  # Emits all `KYAML::Doc` in **docs** as a complete KYAML document and returns it as a `String`.
+  # Write **docs** as a KYAML stream with a `---` header for each document.
   def self.emit_all_docs(docs : Enumerable(KYAML::Doc)) : String
     String.build { |io| emit_all_docs(docs, io) }
   end

@@ -7,9 +7,10 @@ require "./error"
 require "./validator"
 
 module KYAML
-  # Parse a single K/YAML **input** doc without preserving comments. Use `KYAML.parse_doc` if you want to preserve comments.
+  # Parse one K/YAML **input** doc without preserving comments. Use `KYAML.parse_doc` if you want to preserve comments.
+  # Enabling **strict** mode rejects block collections, block scalars (`|`, `>`), explicit tags, anchors, and aliases.
   #
-  # KYAML **strict** mode rejects YAML block collections, block scalars (`|`, `>`), tags, anchors, and aliases. Strict mode violations raise `KYAML::StrictError` for strict-mode violations.
+  # YAML syntax errors raise `KYAML::ParseError`, and non-scalar mapping keys raise `KYAML::NonStringKeyError`.
   def self.parse(input : String | IO, *, strict : Bool = false) : KYAML::Any
     document = YAML::Nodes.parse(input)
     node = document.nodes.first? || empty_scalar
@@ -23,9 +24,9 @@ module KYAML
     )
   end
 
-  # Yield each K/YAML doc from the **input** stream in order without preserving comments. **strict** validation mode uses the same rules as in `KYAML.parse`.
+  # Yield each doc from **input** in order without retaining comments. **strict** uses the rules as `KYAML.parse`.
   #
-  # YAML syntax errors raise `KYAML::ParseError` before the first yield. Validation failure stops any more yields.
+  # Each doc is in the stream is validated before being yielded, raising on any YAML syntax errors before yyield.
   def self.parse_all(input : String | IO, *, strict : Bool = false, & : KYAML::Any ->) : Nil
     YAML::Nodes.parse_all(input).each do |doc|
       node = doc.nodes.first? || empty_scalar
@@ -40,16 +41,16 @@ module KYAML
     )
   end
 
-  # Parse all K/YAML **input** docs without preserving comments. **strict** validation mode uses the same rules as in `KYAML.parse`
+  # Return all docs from **input** in order without comments. **strict** uses the rules as `KYAML.parse`.
   def self.parse_all(input : String | IO, *, strict : Bool = false) : Array(KYAML::Any)
     docs = [] of KYAML::Any
     parse_all(input, strict: strict) { |doc| docs << doc }
     docs
   end
 
-  # Parse a single K/YAML **input** doc while preserve comments. **strict** validation mode uses the same rules as in `KYAML.parse`. Use `KYAML.parse` if you do not need comments.
+  # Parse one doc from **input** and retain its comments. **strict** uses the rules as `KYAML.parse`.
   #
-  # The parsed doc's root and comments are read as detached snapshots.
+  # The root and comments are isolated snapshots accessible through `KYAML::Doc#root` and `KYAML::Doc#comments`.
   def self.parse_doc(input : String | IO, *, strict : Bool = false) : KYAML::Doc
     text = input.is_a?(IO) ? input.gets_to_end : input
     yaml_doc = YAML::Nodes.parse(text)
@@ -65,9 +66,9 @@ module KYAML
     )
   end
 
-  # Yield each K/YAML doc from the **input** stream in order while preserving comments. **strict** validation mode uses the same rules as in `KYAML.parse`.
+  # Yield each doc from **input** with its comments and in order. **strict** uses the rules as `KYAML.parse`.
   #
-  # YAML syntax errors raise `KYAML::ParseError` before the first yield. Validation failure stops any more yields..
+  # Each doc is in the stream is validated before being yielded, raising on any YAML syntax errors before yield.
   def self.parse_all_docs(input : String | IO, *, strict : Bool = false, & : KYAML::Doc ->) : Nil
     text = input.is_a?(IO) ? input.gets_to_end : input
     comments = KYAML::CommentScanner.scan(text)
@@ -99,17 +100,14 @@ module KYAML
     )
   end
 
-  # Parse all K/YAML **input** docs while preserving comments. **strict** validation mode uses the same rules as in `KYAML.parse`.
+  # Parse all K/YAML **input** docs in order with their comments.  **strict** uses the rules as `KYAML.parse`.
   def self.parse_all_docs(input : String | IO, *, strict : Bool = false) : Array(KYAML::Doc)
     docs = [] of KYAML::Doc
     parse_all_docs(input, strict: strict) { |doc| docs << doc }
     docs
   end
 
-  # Return a plain scalar node that resolves to `nil` when a doc has no root.
-  #
-  # `YAML::Nodes.parse("")` returns a doc with no nodes. To ensure that `KYAML::Any.new(ctx, node)`  parses to `Nil` intead of raising, we have to create a dummy plain scalar node.
-  # Mirrors upstream stdlib's `parse_yaml` helper behavior.
+  # Create a dummy plain empty scalar that resolves as `nil` when a doc has no root node.
   # :nodoc:
   private def self.empty_scalar : YAML::Nodes::Scalar
     scalar = YAML::Nodes::Scalar.new("")

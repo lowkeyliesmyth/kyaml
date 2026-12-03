@@ -1,9 +1,9 @@
 module KYAML
-  # Base error class for all KYAML errors
+  # Rescue KYAML errors as a group.
   class Error < Exception
   end
 
-  # Raised when a KYAML::Any value is accessed as an incompatible type
+  # Report incompatible type access on a `KYAML::Any`.
   class TypeError < Error
     getter expected : String
     getter actual : String
@@ -13,12 +13,12 @@ module KYAML
     end
   end
 
-  # Raised when parsing KYAML/YAML fails
-  # SHOW ME THE MONEY..err FAILURE
+  # Report a K/YAML parsing failure.
   class ParseError < Error
     getter line : Int32?
     getter column : Int32?
 
+    # Append the source **line** to **message** when supplied, and include **column** only when both are supplied.
     def initialize(message : String, @line : Int32? = nil, @column : Int32? = nil)
       location = if line && column
                    " at line #{line}, column #{column}"
@@ -31,41 +31,35 @@ module KYAML
     end
   end
 
-  # Raised when emitting KYAML fails
+  # Report a KYAML emission failure.
   class EmitError < Error
   end
 
-  # KYAML requires all mapping keys to resolve to strings.
-  #
-  # Raises when a mapping key is not a scalar.
+  # Report a non-scalar mapping key as invalid KYAML.
   class NonStringKeyError < ParseError
   end
 
-  # Base error class for all strict-mode parsing rejections.
-  # Because of the hierarchy here, KYAML lib consumers can still broadly rescue any strict-mode violations without dropping into specific error types/causes.
-  #
-  # Raises when `KYAML.parse(input, strict: true)` runs into a non-KYAML structure.
+  # Rescue strict-mode validation failures without handling each violation separately.
   class StrictError < ParseError
   end
 
-  # Raises in strict-mode for block style nodes sequence, mapping, and scalar nodes (literal `|` and folded `>`)
+  # Report a disallowed block-style collection or a literal (`|`) or folded (`>`) scalar in strict mode.
   class BlockStyleError < StrictError
   end
 
-  # Raises in strict-mode when a node has an `&anchor`
+  # Report a disallowed `&anchor` in strict mode.
   class AnchorError < StrictError
   end
 
-  # Raises in strict mode when there is any `*alias` reference in the input
+  # Report a disallowed `*alias` in strict mode.
   class AliasError < StrictError
   end
 
-  # Raises in strict-mode when a node has a YAML tag
-  # eg `!!str`, `!!int`, or custom tag `!mytag`
+  # Report a disallowed explicit YAML tag in strict mode.
   class ExplicitTagError < StrictError
   end
 
-  # Identify the managed doc operation that failed.
+  # Identify the managed mutation that failed.
   enum MutationOperation
     # Insert or replace a mapping entry.
     Set
@@ -75,24 +69,24 @@ module KYAML
     Delete
   end
 
-  # Explain why a doc can't accept a managed mutation operation.
+  # Explain why this doc is not approved for managed mutations.
   enum UnsupportedDocReason
-    # Comments were supplied without source info to establish ownership.
+    # No source information is available to establish comment ownership.
     MissingCommentSource
     # A comment can't unambiguously be assigned a single owner
     AmbiguousCommentOwner
-    # A comment is placed outside the supported editing locations.
+    # A comment is in a location that managed edits aren't supported.
     UnsupportedCommentPlacement
   end
 
-  # Base class for managed doc mutation failures.
+  # Report a failed managed document mutation.
   class MutationError < Error
-    # The managed operation that failed
+    # Return the failed operation.
     getter operation : MutationOperation
-    # The mapping path, copied from the constructor
+    # Return the stored copy of the mapping path.
     getter path : Array(String)
 
-    # Create a failure error for **operation** with an independent copy of **path**. Preserves error **message** and an optional originating **cause**.
+    # Record **operation** and copy **path**, preserving **message** and the optional originating **cause**.
     def initialize(
       @operation : MutationOperation,
       path : Indexable(String),
@@ -106,16 +100,16 @@ module KYAML
     end
   end
 
-  # Raise when a managed mutation targets a doc that isn't editable.
+  # Report a managed mutation attempt on a non-editable document.
   class UnsupportedDocError < MutationError
-    # The main identified reason managed mutation is unsupported on this doc.
+    # Return the primary reason editing is unsupported.
     getter reason : UnsupportedDocReason
-    # One-based source line of the problm comment or node, if known.
+    # Return the one-based source line of the problem, if known.
     getter source_line : Int32?
-    # One-based source column of the problem comment or node, if known.
+    # Return the one-based source column of the problem, if known.
     getter source_column : Int32?
 
-    # Create a failure for **operation**, copying **path** and holding **reason**. Optional source coordinates callout the locatin of the problem comment or node.
+    # Record the rejected **operation** and **reason**, copying **path**. Use **source_line** and **source_column** to locate the problem.
     def initialize(
       operation : MutationOperation,
       path : Indexable(String),

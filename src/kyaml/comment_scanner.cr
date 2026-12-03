@@ -17,7 +17,8 @@ module KYAML::CommentScanner
     BlockScalar
   end
 
-  # Scans a YAML string and returns all comments within it.
+  # Find all comments in the YAML **text** in source order.
+  # TODO: Assess splitting this up.
   def scan(text : String) : Array(KYAML::Comment) # ameba:disable Metrics/CyclomaticComplexity
     # Accumulates the final list of parsed comments to return
     result = [] of KYAML::Comment
@@ -33,17 +34,17 @@ module KYAML::CommentScanner
     prev_was_ws = true
     # track if a block scalar indicator (|, >) was just seen and not yet entered
     pending_block_scalar = false
-    # indent of block scalar's parent line (first non-ws column - 1)
+    # Indent measured at the first content character after any leading sequence markers.
     parent_indent = 0
     # true once a non-ws char is seen at column > parent_indent on the current line, confirming the line belongs to the block scalar
     # resets to false on newlines.
-    # if a line reaches a non-ws char without being committed, the block scalar has ended.
+    # If the first non-ws char is no deeper than parent_indent, the block scalar has ended.
     block_line_committed = false
 
     # column of the "owning node" on the current line, the column of the first content char after skipping any leading whitespace or `- `
-    # captures parent indent when `|/>` marker is seen and resets on newlines
+    # Capture the parent_indent at a `|` or `>` marker. Reset on newlines in normal and comment states.
     key_indent_col = 0
-    # resets to true while we're scanning leading whitespace and `- ` markers at start of a newline.
+    # Reset to true while scanning leading whitespace and sequence  (`- `) markers.
     # Flips to `false` on the first content char which locks in the `key_indent_col` value.
     consuming_seq_markers = true
     # Line number where the current comment started
@@ -223,7 +224,7 @@ module KYAML::CommentScanner
       reader.next_char unless reprocess
     end
 
-    # Flush any trailing comment that ended at EOF without a newline
+    # Save the final comment even if the source has no closing newline.
     if state == State::Comment
       result << KYAML::Comment.new(comment_buffer.to_s, comment_start_line, comment_start_column)
     end

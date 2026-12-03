@@ -7,12 +7,11 @@ require "./owned"
 require "./source_clone"
 
 module KYAML
-  # A KYAML document that maintains its own internal representation of its values, comments, and any available source YAML information.
-  # Reading the root values or comments returns an isolated, detached snapshot of just that data. Changing a snapshot doesn't affect this source doc or any other detached snapshot.
+  # Own a KYAML document's values, comments, and any retained source YAML metadata.
   #
-  # Cloning copies the entire document including its content, comments, and metadata without sharing mutable state with the original.
+  # Use `#root` and `#comments` to read detached snapshots of just that data, or `#clone` for a full independent copy of the document.
   class Doc
-    # Store the root value, comments, and any available source and diagnostic information for a non-editable document.
+    # Store the root value, comments, source nodes, and diagnostic info for a non-editable document.
     # :nodoc:
     class LegacyState
       protected getter root : KYAML::Any
@@ -32,7 +31,7 @@ module KYAML
       )
       end
 
-      # Copy values, comments, source nodes, and classification diagnostics.
+      # Copy values, comments, source nodes, and diagnostics.
       def clone : LegacyState
         LegacyState.new(
           @root.clone,
@@ -47,8 +46,7 @@ module KYAML
 
     @state : Owned::Tree | LegacyState
 
-    # Create a Doc that owns copies of **root** and **comments**.
-    # Pass an empty array for **comments** to make the document editable.
+    # Initialize a new Doc that owns copies of **root** and **comments**. Nonempty comments make the document non-editable and are omitted from output.
     def initialize(root : KYAML::Any, comments : Array(KYAML::Comment))
       if comments.empty?
         @state = Owned::Tree.from_any(root)
@@ -65,14 +63,14 @@ module KYAML
       end
     end
 
-    # Create a doc from **state** without copying it.
+    # Adopt **state** without copying it.
     # :nodoc:
     protected def initialize(@state : Owned::Tree | LegacyState)
     end
 
-    # Build an editable doc from **root**, **comments**, and **yaml_doc**, using **source_lines** for context.
+    # Import **root** and assign **comments** using the actual **source_lines** extracted from **yaml_doc** as reference context.
     #
-    # If the import is unsupported, return a non-editable doc.
+    # Return a non-editable doc if the import is unsupported.
     # :nodoc:
     protected def self.from_parsed(
       root : KYAML::Any,
@@ -104,8 +102,7 @@ module KYAML
       @state
     end
 
-    # Getter returns a detached root snapshot with isolated nested containers.
-    # Each call returns a new isolated snapshot whose mutation can't affect this doc or another snapshot.
+    # Return a fresh detached root snapshot with isolated nested containers. Repeated calls return fresh isolated snapshots.
     def root : KYAML::Any
       case state = @state
       when Owned::Tree
@@ -115,9 +112,9 @@ module KYAML
       end
     end
 
-    # Getter returns a new isolated comment array in emission order.
-    # Legacy docs keep source order.
-    # Each call returns a new isolated snapshot whose mutation can't affect this doc or another snapshot.
+    # Return a detached snapshot of comments stored in emission order.
+    #
+    # Legacy docs store comments in their original captured/provided order.
     def comments : Array(KYAML::Comment)
       case state = @state
       when Owned::Tree
@@ -127,7 +124,7 @@ module KYAML
       end
     end
 
-    # Return an isolated doc preserving the values, order, comments, coordinates, and classification. No mutable state is shared with this doc.
+    # Create an isolated copy of the doc preserving values, order, comments, source metadata, and editability. No mutable state is shared.
     def clone : Doc
       Doc.new(@state.clone)
     end
@@ -142,7 +139,9 @@ module KYAML
       KYAML.emit_doc(self)
     end
 
-    # Hide dup as a shallow copy would share state. Callers have to use `clone` and make a deep copy.
+    # Shallow-copy the source doc. Keep shallow copying private to avoid allowing mutable state sharing.
+    #
+    # Use `#clone` instead.
     private def dup : Doc
       super
     end
