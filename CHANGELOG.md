@@ -61,6 +61,22 @@
 
 - **gha-release**: true-up versions and create a release workflow (#8)
 
+## v0.4.0 (2026-12-04)
+
+### Feat
+
+- **comments**: import parsed comments into owned editable doc trees (#12)
+- **doc**: introduce isolated owned documents with snapshot reads and deep-copy clones (#11)
+
+### Docs
+
+- **readme**: polish readme some more and include a typos config
+- clean up and update readme
+
+### CI
+
+- update broken ci, refactor release, and use gha lockfiles (#13)
+
 ## v0.3.2 (2026-11-13)
 
 ### Tests
