@@ -157,6 +157,11 @@ jobs:
             VERSION="$(cz version --project)"
             TAG="$(git tag --points-at HEAD)"
             [[ "$TAG" == "v$VERSION" ]]
+            FIRST_CHANGELOG_TAG="$(git show HEAD:CHANGELOG.md | awk '/^## / && !found { print $2; found = 1 }')"
+            if [[ "$FIRST_CHANGELOG_TAG" != "$TAG" ]]; then
+              echo "::error::Expected $TAG as the first release in the committed changelog; found ${FIRST_CHANGELOG_TAG:-no release heading}"
+              exit 1
+            fi
             git bundle create candidate/source.bundle refs/heads/release-candidate "refs/tags/$TAG" "^$BASE"
           fi
 
