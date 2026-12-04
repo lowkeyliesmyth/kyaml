@@ -4,7 +4,7 @@ A Crystal implementation of KYAML (Kubernetes YAML), a less ambiguous YAML subse
 
 ## What is KYAML?
 
-KYAML is a stricter subset of YAML designed to avoid some of its common pitfalls while still staying easy to use:
+KYAML is a stricter subset of YAML designed to address some of its shortcomings while still staying easy to use:
 
 - **Not whitespace-sensitive**: Uses flow-style `{}` and `[]` for mappings and sequences instead of treating all leading whitespace as significant. Never get lost in indentation hell again!
 - **Still allows comments**: Unlike JSON, but like YAML. Because it _is_ YAML.
@@ -12,20 +12,6 @@ KYAML is a stricter subset of YAML designed to avoid some of its common pitfalls
 
 - **Unambiguous strings**: Always double-quote value strings to sidestep unexpected implicit typing surprises like the "Norway bug" (`NO` getting treated as `false`).
 - **Plain keys where it's safe**: Ambiguous keys like `no`, `true`, and `null` get quoted, and so do non-plaintext keys like `foo bar` or `a:b`.
-
-Every KYAML doc is a valid YAML doc, so existing YAML tooling can still consume it! 
-But take a look at [Strict-mode input validation](#strict-mode-input-validation) if you're trying to be hardcore. And now let's compare KYAML's features to our good ole friends YAML and JSON: 
-
-| Feature | YAML | JSON | KYAML |
-|---|---|---|---|
-| Comments | Yes | No | Yes! |
-| Trailing commas | Yes | No | Yes! |
-| Key quoting required | No | Yes | No! |
-| Whitespace sensitive | Yes | No | No! |
-| String value quoting | Optional | Required | Required |
-| Flow-style brackets | Optional | Required | Required |
-| Can mistakenly treat strings as booleans | Yes | No | No! |
-| Not-HCL | Yes | Yes | Yes! |
 
 ```yaml
 ---
@@ -46,6 +32,22 @@ But take a look at [Strict-mode input validation](#strict-mode-input-validation)
   },
 }
 ```
+
+Every KYAML doc is a valid YAML doc, so existing YAML tooling can still consume it! 
+But take a look at [Strict-mode input validation](#strict-mode-input-validation) if you're trying to be hardcore. 
+
+So let's compare KYAML's features to our good ole friends YAML and JSON: 
+
+| Feature | YAML | JSON | KYAML |
+|---|---|---|---|
+| Comments | Yes | No | Yes! |
+| Trailing commas | Yes | No | Yes! |
+| Key quoting required | No | Yes | No! |
+| Whitespace sensitive | Yes | No | No! |
+| String value quoting | Optional | Required | Required |
+| Flow-style brackets | Optional | Required | Required |
+| Can mistakenly treat strings as booleans | Yes | No | No! |
+| Not-HCL | Yes | Yes | Yes! |
 
 ## Installation
 
@@ -136,7 +138,7 @@ Mix in `KYAML::Serializable::Strict` to reject unknown keys or `KYAML::Serializa
 
 Polymorphic types use `use_kyaml_discriminator`.
 
-See specs for more usage examples.
+Go take a look at the specs for more usage examples.
 
 ### Docs and comments
 You know what's actually pretty nice about YAML? Comments, baby.
@@ -153,14 +155,20 @@ doc = KYAML.parse_doc(<<-KYAML)
 }
 KYAML
 
-KYAML.emit_doc(doc) # both comments are preserved in output. pinky-swear.
+puts KYAML.emit_doc(doc) # both comments are preserved in output. pinky-swear.
+# ---
+# # service definition
+# {
+#   name: "web", # public name
+# }
+
 ```
 
-That being said, there are a few exceptions. A document with duplicate keys, YAML merges, anchors, aliases, or an unsupported comment placement will omit them from the output. For example, a comment inside an empty sequence can trigger fallback and will be omitted.
+That being said, there are a few exceptions. A doc with duplicate keys, YAML merges, anchors, aliases, or an unsupported comment placement will omit them from output. For example, a comment inside an empty sequence can trigger fallback and will not be emitted in the output.
 
 ### Imperative builder
 
-Build a KYAML doc imperatively right in crystal without an intermediate object. `KYAML.build` buffers the complete value before writing it out. Wrap the root in a `builder.document` if you want the full doc `---` header and final newline.
+Build a KYAML doc imperatively right in crystal without an intermediate object. `KYAML.build` buffers the complete value before writing out the snippet. 
 
 ```crystal
 KYAML.build do |k|
@@ -176,6 +184,8 @@ KYAML.build do |k|
 end
 ```
 
+Wrap the root in a `builder.document` if you want the full doc `---` header and tail newline.
+
 ### Multiple docs
 
 Use `KYAML.parse_all` if you don't care about comments. Or `KYAML.parse_all_docs` if you do.
@@ -188,9 +198,9 @@ end
 
 ### Strict-mode input validation
 
-By default parsing runs in lenient mode so any valid YAML is accepted, including block-style. This lets you read existing YAML and convert it at emit time to KYAML.
+By default parsing runs in lenient mode so any valid YAML is accepted, including block-style. This lets you read existing YAML and convert it at emission time to KYAML.
 
-Be careful though, because parsing successfully doesn't necessarily guarantee success at emission time. For example, YAML's `.inf` and `.nan` can be parsed, but those non-finite values raise on emission.
+Be careful though, because parsing successfully doesn't necessarily guarantee success at emission time. For example, YAML's `.inf` and `.nan` can be parsed, but those non-finite values raise at emission time.
 
 Pass in `strict: true` to reject non-conforming KYAML constructs like block-style collections, `|` and `>` block scalars, anchors, aliases, and explicit tags with a `KYAML::StrictError`.
 
