@@ -1,30 +1,30 @@
 # KYAML
 
-A Crystal implementation of KYAML (Kubernetes YAML), a less ambiguous YAML subset as specified in [KEP-5295](https://github.com/kubernetes/enhancements/blob/master/keps/sig-cli/5295-kyaml/README.md). This shard enables Crystal applications to parse and emit KYAML, with comment preservation, type-safe de/serialization, and a streaming builder.
+A Crystal implementation of KYAML (Kubernetes YAML), a less ambiguous YAML subset as specified in [KEP-5295](https://github.com/kubernetes/enhancements/blob/master/keps/sig-cli/5295-kyaml/README.md). This shard parses and emits KYAML in Crystal, with support for preserving comments, type-safe de/serialization, and an imperative doc builder.
 
 ## What is KYAML?
 
-KYAML is a stricter subset of YAML designed to avoid some of its common pitfalls while still prioritizing ease of use:
+KYAML is a stricter subset of YAML designed to avoid some of its common pitfalls while still staying easy to use:
 
-- **Not whitespace-sensitive**: Uses flow-style `{}` and `[]` for mappings and sequences instead of block-style indentation. Never get lost in indentation hell again!
+- **Not whitespace-sensitive**: Uses flow-style `{}` and `[]` for mappings and sequences instead of treating all leading whitespace as significant. Never get lost in indentation hell again!
 - **Still allows comments**: Unlike JSON, but like YAML. Because it _is_ YAML.
-- **Allows trailing commas**: Easier editing and cleaner diffs.
-- **Unambiguous strings**: Always double-quotes value strings to avoid the dreaded "Norway bug" (`NO` → `false`).
-- **Unquoted keys**: No need to quote keys unless they are ambiguous (e.g., `no`, `true`, `null`).
+- **Allows trailing commas**: For easier editing and cleaner diffs.
+
+- **Unambiguous strings**: Always double-quote value strings to sidestep unexpected implicit typing surprises like the "Norway bug" (`NO` getting treated as `false`).
+- **Plain keys where it's safe**: Ambiguous keys like `no`, `true`, and `null` get quoted, and so do non-plaintext keys like `foo bar` or `a:b`.
 
 Every KYAML doc is a valid YAML doc, so existing YAML tooling can still consume it! 
-
-And now let's compare KYAML's features to our good ole friends YAML and JSON:
+But take a look at [Strict-mode input validation](#strict-mode-input-validation) if you're trying to be hardcore. And now let's compare KYAML's features to our good ole friends YAML and JSON: 
 
 | Feature | YAML | JSON | KYAML |
 |---|---|---|---|
 | Comments | Yes | No | Yes! |
 | Trailing commas | Yes | No | Yes! |
-| Quoted keys required | No | Yes | No! |
+| Key quoting required | No | Yes | No! |
 | Whitespace sensitive | Yes | No | No! |
 | String value quoting | Optional | Required | Required |
 | Flow-style brackets | Optional | Required | Required |
-| Mistakenly treats strings as booleans | Yes | No | No! |
+| Can mistakenly treat strings as booleans | Yes | No | No! |
 | Not-HCL | Yes | Yes | Yes! |
 
 ```yaml
@@ -63,7 +63,7 @@ Run `shards install`
 
 ### Parsing
 
-`KYAML.parse` returns a `KYAML::Any` you can traverse, directly mirroring `YAML::Any`. Unsupported `Time` and `Bytes` types are coerced into strings, and `Set`into a mapping with null values.
+`KYAML.parse` returns a `KYAML::Any` you can traverse similar to `YAML::Any`. Mapping keys are strings, and YAML timestamps and binary scalars are stored as scalar text strings. Use `KYAML.parse_doc` instead if you need comments.
 
 ```crystal
 require "kyaml"
@@ -83,7 +83,7 @@ doc["tags"][0].as_s # => "web"
 
 ### Emitting
 
-`KYAML.emit` renders any standard basic Crystal value (scalars, `Array`, `Hash`, `KYAML::Any`) as KYAML. `#to_kyaml` is the same on any basic value, and on any type including `KYAML::Serializable`:
+`KYAML.emit` and `#to_kyaml` render supported Crystal scalars, arrays, hashes, and `KYAML::Any` values as bare KYAML, without a `---` doc header. Classes and structs that include `KYAML::Serializable` get a generated `#to_kyaml` method.
 
 ```crystal
 {"name" => "foo", "ports" => [80, 443]}.to_kyaml
@@ -128,21 +128,22 @@ Supported field annotations:
 - `emit_null:`
 - `presence:`
 
-Type-level: 
+Type-level:
 - `@[KYAML::Serializable::Options(emit_nulls: true)]`
 
 
-Mix in `KYAML::Serializable::Strict` to reject unknown keys or `KYAML::Serializable::Unmapped` to capture them in `#kyaml_unmapped`. 
+Mix in `KYAML::Serializable::Strict` to reject unknown keys or `KYAML::Serializable::Unmapped` to capture them in `#kyaml_unmapped`.
 
-Polymorphic types use `use_kyaml_discriminator`. 
+Polymorphic types use `use_kyaml_discriminator`.
 
 See specs for more usage examples.
 
-### Comment Preservation
-
+### Docs and comments
 You know what's actually pretty nice about YAML? Comments, baby.
 
-We got 'em, we track 'em, we keep 'em. `parse_doc` and `emit_doc` retain comments across a round-trip.
+We got 'em, we track 'em, we keep 'em, but we might move them around a bit. `parse_doc` and `emit_doc` retain comment content and references across a round-trip, even if their layout changes to fit KYAML cuddling and structure.
+
+Use `KYAML.parse_doc` to read a `KYAML::Doc`. Use `KYAML.emit_doc(doc)` or `doc.to_kyaml` to write it out with supported comments preserved.
 
 ```crystal
 doc = KYAML.parse_doc(<<-KYAML)
@@ -155,9 +156,11 @@ KYAML
 KYAML.emit_doc(doc) # both comments are preserved in output. pinky-swear.
 ```
 
-### Streaming builder
+That being said, there are a few exceptions. A document with duplicate keys, YAML merges, anchors, aliases, or an unsupported comment placement will omit them from the output. For example, a comment inside an empty sequence can trigger fallback and will be omitted.
 
-Build a KYAML doc imperatively right in crystal without an intermediate object.
+### Imperative builder
+
+Build a KYAML doc imperatively right in crystal without an intermediate object. `KYAML.build` buffers the complete value before writing it out. Wrap the root in a `builder.document` if you want the full doc `---` header and final newline.
 
 ```crystal
 KYAML.build do |k|
@@ -175,6 +178,8 @@ end
 
 ### Multiple docs
 
+Use `KYAML.parse_all` if you don't care about comments. Or `KYAML.parse_all_docs` if you do.
+
 ```crystal
 KYAML.parse_all(input) do |doc|
   puts doc["kind"]
@@ -185,19 +190,16 @@ end
 
 By default parsing runs in lenient mode so any valid YAML is accepted, including block-style. This lets you read existing YAML and convert it at emit time to KYAML.
 
-Pass in `strict: true` to reject non-conforming KYAML constructs (eg block-style, anchors, aliases, explicit tags) with a `KYAML::StrictError`.
+Be careful though, because parsing successfully doesn't necessarily guarantee success at emission time. For example, YAML's `.inf` and `.nan` can be parsed, but those non-finite values raise on emission.
+
+Pass in `strict: true` to reject non-conforming KYAML constructs like block-style collections, `|` and `>` block scalars, anchors, aliases, and explicit tags with a `KYAML::StrictError`.
 
 ```crystal
 KYAML.parse(input, strict: true)
 ```
 
-One rule is enforced across both strict and lenient modes though: any mapping key that is a non-scalar type will raise `KYAML::NonStringKeyError`.
-
 ### Output
-
-String output is ASCII safe. Printable ASCII is emitted literally, except for `"` and `\`, which are escaped. Common whitespace uses named escapes (`\n`, `\r`, `\t`). 
-Everything else, both ASCII control characters and non-ASCII Unicode, is rendered as `\uXXXX` for the BMP and `\UXXXXXXXX` for ASTRAL PLANE!
-
+String values and quoted keys are ASCII safe. `"` and `\` are escaped, and common whitespace uses named escapes (`\n`, `\r`, `\t`).  ASCII control characters and non-ASCII Unicode characters are rendered as `\uXXXX` (BMP) /`\UXXXXXXXX` (astral plane).
 
 ```crystal
 KYAML.emit({"desc" => "line one\nline two\n  indented"})
@@ -215,7 +217,7 @@ KYAML.emit({"desc" => "line one\nline two\n  indented"})
 # Run spec tests
 task spec
 
-# Run ameba linter
+# Run the Ameba linter
 task lint
 
 # Format code
@@ -236,9 +238,3 @@ crystal spec spec/any_spec.cr
 ## License
 
 MIT License - see [LICENSE](LICENSE) for details.
-
-## References
-
-- [KEP-5295: KYAML Specification](https://github.com/kubernetes/enhancements/blob/master/keps/sig-cli/5295-kyaml/README.md)
-- [Go Reference Implementation](https://github.com/kubernetes-sigs/yaml/blob/master/kyaml/kyaml.go)
-- [KYAML Shard API documentation](https://lowkeyliesmyth.github.io/kyaml/)
