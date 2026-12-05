@@ -53,7 +53,10 @@ module KYAML
         return Owned::Tree.from_any(root)
       end
 
-      return unless ordinary?(source)
+      unless ordinary?(source)
+        return unless comments.empty?
+        return Owned::Tree.from_any(root)
+      end
 
       header = [] of KYAML::Comment
       owners = CommentOwners.new
