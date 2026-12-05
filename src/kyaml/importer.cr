@@ -53,13 +53,18 @@ module KYAML
         return Owned::Tree.from_any(root)
       end
 
-      unless ordinary?(source)
-        return unless comments.empty?
-        return Owned::Tree.from_any(root)
+      check_discarded = false
+      unless attachable_source?(source)
+        return Owned::Tree.from_any(root) if comments.empty?
+        return unless attachable_source?(source, allow_dupes: true)
+
+        check_discarded = true
       end
 
       header = [] of KYAML::Comment
       owners = CommentOwners.new
+
+      unsupported = nil.as(KYAML::Comment?)
 
       comments.each do |comment|
         if header_comment?(comment, source, yaml_doc)
@@ -94,6 +99,10 @@ module KYAML
             raise ArgumentError.new("Unexpected block comment slot: #{hit.slot}")
           end
         else
+          if check_discarded
+            unsupported = comment
+            break
+          end
           return Rejected.new(
             UnsupportedDocReason::UnsupportedCommentPlacement,
             comment.line,
@@ -104,7 +113,49 @@ module KYAML
 
       tree = Owned::Tree.from_any(root)
       attach(tree.root, source, owners)
-      Owned::Tree.new(tree.root, header: header)
+      result = Owned::Tree.new(tree.root, header: header)
+      return result unless check_discarded
+
+      retained = result.comments.to_set
+      if missing = comments.find { |comment| !retained.includes?(comment) }
+        reason = if missing == unsupported
+                   UnsupportedDocReason::UnsupportedCommentPlacement
+                 else
+                   UnsupportedDocReason::AmbiguousCommentOwner
+                 end
+        return Rejected.new(reason, missing.line, missing.column)
+      end
+      result
+    end
+
+    # Check whether the parsed YAML **node** can be matched to the imported value so that comments can be attached to the correct entries and elements.
+    # Set **allow_dupes** to allow a repeated scalar key text entry while still rejecting effective merges, anchors, and aliases.
+    private def attachable_source?(node : YAML::Nodes::Node, *, allow_dupes : Bool = false) : Bool # ameba:disable Metrics/CyclomaticComplexity
+      return false if node.anchor
+
+      case node
+      when YAML::Nodes::Alias
+        false
+      when YAML::Nodes::Scalar
+        true
+      when YAML::Nodes::Sequence
+        node.nodes.all? { |child| attachable_source?(child, allow_dupes: allow_dupes) }
+      when YAML::Nodes::Mapping
+        keys = Set(String).new
+        node.each do |k, v|
+          unless k.is_a?(YAML::Nodes::Scalar)
+            raise ArgumentError.new("Parsed source node has a non-scalar key")
+          end
+
+          return false if k.value == "<<" && merge_operand?(k, v)
+          return false unless allow_dupes || keys.add?(k.value)
+          return false unless attachable_source?(k, allow_dupes: allow_dupes)
+          return false unless attachable_source?(v, allow_dupes: allow_dupes)
+        end
+        true
+      else
+        raise ArgumentError.new("Unexpected YAML source node: #{node.class}")
+      end
     end
 
     # A **node** is "ordinary" when it has no duped keys, merge keys, anchors, or aliases. And thus doesn't trigger the "legacy" uneditable behavior.
@@ -170,18 +221,19 @@ module KYAML
       source : YAML::Nodes::Mapping,
       owners : CommentOwners,
     ) : Nil
-      pairs = [] of SourcePair
+      pairs = {} of String => SourcePair
       source.each do |k_node, v_node|
         key = k_node.as?(YAML::Nodes::Scalar)
         raise ArgumentError.new("Parsed source contains a non-scalar key") unless key
-        pairs << {key, v_node}
+        pairs[key.value] = {key, v_node}
       end
 
-      unless mapping.entries.map(&.key) == pairs.map(&.[0].value)
+      unless mapping.entries.map(&.key) == pairs.keys
         raise ArgumentError.new("Parsed sources and value order are different")
       end
 
-      mapping.entries.zip(pairs) do |entry, (k_node, v_node)|
+      mapping.entries.each do |entry|
+        k_node, v_node = pairs[entry.key]
         owners.leading[k_node]?.try { |comments| entry.leading.concat(comments) }
         owners.trailing[k_node]?.try { |comments| entry.trailing.concat(comments) }
         attach(entry.value, v_node, owners)

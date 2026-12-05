@@ -64,3 +64,90 @@ describe "importing comment-free normalized docs" do
     end
   end
 end
+
+describe "importing comments on duplicate mapping keys" do
+  it "moves the winning occurrence's comment and its value to the first key's position" do
+    doc = KYAML.parse_doc(<<-YAML)
+      target: old
+      keep: true # other
+      target: new # winner
+      YAML
+
+    expected = <<-KYAML
+      ---
+      {
+        target: "new", # winner
+        keep: true, # other
+      }
+
+      KYAML
+    comments = [
+      KYAML::Comment.new(" winner", 3, 13),
+      KYAML::Comment.new(" other", 2, 12),
+    ]
+
+    doc.root.as_h.keys.should eq(["target", "keep"])
+    doc.root["target"].as_s.should eq("new")
+    doc.comments.should eq(comments)
+    doc.to_kyaml.should eq(expected)
+    doc.clone.comments.should eq(comments)
+    doc.clone.to_kyaml.should eq(expected)
+    KYAML.parse(expected).should eq(doc.root)
+  end
+
+  it "keeps the winner of a scalar key collision inside a sequence mapping" do
+    doc = KYAML.parse_doc(<<-YAML)
+      items:
+        - 1: old
+          keep: true
+          "1": new # winner
+      YAML
+    expected = <<-KYAML
+      ---
+      {
+        items: [{
+          "1": "new", # winner
+          keep: true,
+        }],
+      }
+
+      KYAML
+    entry = doc.root["items"][0]
+    entry.as_h.keys.should eq(["1", "keep"])
+    entry["1"].as_s.should eq("new")
+    doc.comments.should eq([KYAML::Comment.new(" winner", 4, 14)])
+    doc.to_kyaml.should eq(expected)
+  end
+
+  it "keeps legacy bytes and source-order comments when a middle occurrence loses a subtree" do
+    doc = KYAML.parse_doc(<<-YAML)
+      target: old
+      keep: true # other
+      target:
+        # late discarded subtree
+        mid: 2
+      target: new # winner
+      YAML
+
+    # expected = "---\n{\n  target: \"new\",\n  keep: true, # other\n}\n"
+    expected = <<-KYAML
+      ---
+      {
+        target: "new",
+        keep: true, # other
+      }
+
+      KYAML
+    comments = [
+      KYAML::Comment.new(" other", 2, 12),
+      KYAML::Comment.new(" late discarded subtree", 4, 3),
+      KYAML::Comment.new(" winner", 6, 13),
+    ]
+
+    doc.root["target"].as_s.should eq("new")
+    doc.comments.should eq(comments)
+    doc.to_kyaml.should eq(expected)
+    doc.clone.comments.should eq(comments)
+    doc.clone.to_kyaml.should eq(expected)
+  end
+end
