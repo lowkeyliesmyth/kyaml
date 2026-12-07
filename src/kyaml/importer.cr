@@ -56,7 +56,7 @@ module KYAML
       check_discarded = false
       unless attachable_source?(source)
         return Owned::Tree.from_any(root) if comments.empty?
-        return unless attachable_source?(source, allow_dupes: true)
+        return unless attachable_source?(source, allow_discards: true)
 
         check_discarded = true
       end
@@ -129,8 +129,8 @@ module KYAML
     end
 
     # Check whether the parsed YAML **node** can be matched to the imported value so that comments can be attached to the correct entries and elements.
-    # Set **allow_dupes** to allow a repeated scalar key text entry while still rejecting effective merges, anchors, and aliases.
-    private def attachable_source?(node : YAML::Nodes::Node, *, allow_dupes : Bool = false) : Bool # ameba:disable Metrics/CyclomaticComplexity
+    # Set **allow_discards** to admit repeated dupe scalar keys and effective merges, both of which technically discard entries. Anchors and aliases are still rejected.
+    private def attachable_source?(node : YAML::Nodes::Node, *, allow_discards : Bool = false) : Bool # ameba:disable Metrics/CyclomaticComplexity
       return false if node.anchor
 
       case node
@@ -139,7 +139,7 @@ module KYAML
       when YAML::Nodes::Scalar
         true
       when YAML::Nodes::Sequence
-        node.nodes.all? { |child| attachable_source?(child, allow_dupes: allow_dupes) }
+        node.nodes.all? { |child| attachable_source?(child, allow_discards: allow_discards) }
       when YAML::Nodes::Mapping
         keys = Set(String).new
         node.each do |k, v|
@@ -147,10 +147,12 @@ module KYAML
             raise ArgumentError.new("Parsed source node has a non-scalar key")
           end
 
-          return false if k.value == "<<" && merge_operand?(k, v)
-          return false unless allow_dupes || keys.add?(k.value)
-          return false unless attachable_source?(k, allow_dupes: allow_dupes)
-          return false unless attachable_source?(v, allow_dupes: allow_dupes)
+          unless allow_discards
+            return false if k.value == "<<" && merge_operand?(k, v)
+            return false unless keys.add?(k.value)
+          end
+          return false unless attachable_source?(k, allow_discards: allow_discards)
+          return false unless attachable_source?(v, allow_discards: allow_discards)
         end
         true
       else
@@ -189,77 +191,110 @@ module KYAML
       end
     end
 
-    # Attach **owners**' comments onto **owned** node by walking it alongside the raw **source** YAML node.
-
+    # Attach **owners**' comments onto **dest** owned node by walking it alongside the raw **source** YAML node.
     private def attach(
-      owned : Owned::Node,
+      dest : Owned::Node,
       source : YAML::Nodes::Node,
       owners : CommentOwners,
     ) : Nil
-      case owned
+      case dest
       when Owned::Mapping
         source_mapping = source.as?(YAML::Nodes::Mapping)
         raise ArgumentError.new("Parsed source and value must both be mappings") unless source_mapping
-        attach_mapping(owned, source_mapping, owners)
+        attach_to_mapping(dest, source_mapping, owners)
       when Owned::Sequence
         source_sequence = source.as?(YAML::Nodes::Sequence)
         raise ArgumentError.new("Parsed source and value must both be sequences") unless source_sequence
-        attach_sequence(owned, source_sequence, owners)
+        attach_to_sequence(dest, source_sequence, owners)
       when Owned::Scalar
         unless source.is_a?(YAML::Nodes::Scalar)
           raise ArgumentError.new("Parsed source and value must both be scalars")
         end
       else
-        raise ArgumentError.new("Unexpected owned node: #{owned.class}")
+        raise ArgumentError.new("Unexpected owned node: #{dest.class}")
       end
     end
 
-    # Attach comments from **owners** onto **mapping** by walking it alongside the raw **source** YAML node.
+    # Attach surviving post-merge-normalized comments from **owners** onto **dest** mapping by walking it alongside the raw **source** YAML node.
     # :nodoc:
-    private def attach_mapping(
-      mapping : Owned::Mapping,
+    private def attach_to_mapping(
+      dest : Owned::Mapping,
       source : YAML::Nodes::Mapping,
       owners : CommentOwners,
     ) : Nil
-      pairs = {} of String => SourcePair
+      # Track the entries that were explicitly written in the current YAML mapping
+      explicit = {} of String => SourcePair
+      has_merge = false
+
       source.each do |k_node, v_node|
         key = k_node.as?(YAML::Nodes::Scalar)
         raise ArgumentError.new("Parsed source contains a non-scalar key") unless key
-        pairs[key.value] = {key, v_node}
+
+        if key.value == "<<" && merge_operand?(key, v_node)
+          has_merge = true
+        else
+          explicit[key.value] = {key, v_node}
+        end
       end
 
-      unless mapping.entries.map(&.key) == pairs.keys
+      # Track the entries that survived after normalization.
+      winners = has_merge ? expanded_pairs(source) : explicit
+      unless dest.entries.map(&.key) == winners.keys
         raise ArgumentError.new("Parsed sources and value order are different")
       end
 
-      mapping.entries.each do |entry|
-        k_node, v_node = pairs[entry.key]
-        owners.leading[k_node]?.try { |comments| entry.leading.concat(comments) }
-        owners.trailing[k_node]?.try { |comments| entry.trailing.concat(comments) }
-        attach(entry.value, v_node, owners)
+      empty_owners = nil.as(CommentOwners?)
+      dest.entries.each do |entry|
+        winning_key, winning_value = winners[entry.key]
+        direct = explicit[entry.key]?
+
+        if direct
+          key = direct[0]
+          owners.leading[key]?.try { |comments| entry.leading.concat(comments) }
+          owners.trailing[key]?.try { |comments| entry.trailing.concat(comments) }
+        end
+
+        if direct && direct[0].same?(winning_key)
+          attach(entry.value, winning_value, owners)
+        else
+          # Validate the expanded subtree without copying comments from the removed operand.
+          empty_owners ||= CommentOwners.new
+          attach(entry.value, winning_value, empty_owners)
+        end
       end
 
-      owners.mapping_tails[source]?.try { |comments| mapping.tail.concat(comments) }
+      owners.mapping_tails[source]?.try { |comments| dest.tail.concat(comments) }
     end
 
-    # Attach comments from **owners** onto **sequence** by walking it alongside the raw **source** YAML node.
+    # Attach comments from **owners** onto **dest** sequence by walking it alongside the raw **source** YAML node.
     # :nodoc:
-    private def attach_sequence(
-      sequence : Owned::Sequence,
+    private def attach_to_sequence(
+      dest : Owned::Sequence,
       source : YAML::Nodes::Sequence,
       owners : CommentOwners,
     ) : Nil
-      unless sequence.elements.size == source.nodes.size
+      unless dest.elements.size == source.nodes.size
         raise ArgumentError.new("Parsed source and value have different lengths")
       end
 
-      sequence.elements.zip(source.nodes) do |elem, node|
+      dest.elements.zip(source.nodes) do |elem, node|
         owners.element_leading[node]?.try { |comments| elem.leading.concat(comments) }
         owners.element_trailing[node]?.try { |comments| elem.trailing.concat(comments) }
         attach(elem.value, node, owners)
       end
 
-      owners.sequence_tails[source]?.try { |comments| sequence.tail.concat(comments) }
+      owners.sequence_tails[source]?.try { |comments| dest.tail.concat(comments) }
+    end
+
+    # Index the winning **source** key-value pairs in normalized mapping order by key text.
+    private def expanded_pairs(source : YAML::Nodes::Mapping) : Hash(String, SourcePair)
+      pairs = {} of String => SourcePair
+      YAML::Schema::Core.each(source) do |k_node, v_node|
+        key = k_node.as?(YAML::Nodes::Scalar)
+        raise ArgumentError.new("Parsed source contains a non-scalar key") unless key
+        pairs[key.value] = {key, v_node}
+      end
+      pairs
     end
 
     # Check a `<<` **key** to assess if **value** can be merged. Explicitly string-tagged keys are treated as literal keys.
