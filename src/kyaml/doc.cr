@@ -90,8 +90,6 @@ module KYAML
           result.line,
           result.column
         ))
-      when Nil
-        new(LegacyState.new(root, comments, yaml_doc))
       else
         raise ArgumentError.new("Unexpected doc import result")
       end

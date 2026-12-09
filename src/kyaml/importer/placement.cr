@@ -11,28 +11,28 @@ module KYAML
 
     # Find the key in the **source** collection subtree that **comment** sits after said key but before its value's first line.
     # That key becomes the assigned comment owner.
-    private def trailing_key_for(
-      comment : KYAML::Comment,
-      source : YAML::Nodes::Node,
-    ) : YAML::Nodes::Node?
+    #
+    # Use the original YAML source **lines** for comment placement context.
+    private def trailing_key_for(comment : KYAML::Comment, source : YAML::Nodes::Node, lines : Array(String)) : YAML::Nodes::Node? # ameba:disable Metrics/CyclomaticComplexity
       case source
       when YAML::Nodes::Mapping
         source.each do |k, v|
-          if v.is_a?(YAML::Nodes::Mapping) || v.is_a?(YAML::Nodes::Sequence)
+          if container?(v) || v.is_a?(YAML::Nodes::Alias)
+            value_line = container?(v) ? collection_start(v, lines)[0] : v.start_line
             same_line = comment.line == k.end_line &&
                         comment.column > k.end_column &&
-                        v.start_line > k.end_line
-            in_gap = k.end_line < comment.line && comment.line < v.start_line
+                        value_line > k.end_line
+            in_gap = k.end_line < comment.line && comment.line < value_line
 
             return k if same_line || in_gap
           end
 
-          found = trailing_key_for(comment, v)
+          found = trailing_key_for(comment, v, lines)
           return found if found
         end
       when YAML::Nodes::Sequence
         source.nodes.each do |elem|
-          found = trailing_key_for(comment, elem)
+          found = trailing_key_for(comment, elem, lines)
           return found if found
         end
       end
@@ -271,6 +271,12 @@ module KYAML
       lines : Array(String),
       opener : Char,
     ) : Bool
+      if node.anchor
+        line_number, column = collection_start(node, lines)
+        return false if line_number > comment.line
+        return false if line_number == comment.line && column >= comment.column
+        return lines[line_number - 1][column - 1] == opener
+      end
       in_tag = !node.tag.nil?
 
       (node.start_line..comment.line).each do |line_num|
@@ -379,9 +385,52 @@ module KYAML
         value.style.flow?
       when YAML::Nodes::Sequence
         value.style.flow?
+      when YAML::Nodes::Alias
+        true
       else
         false
       end
+    end
+
+    # Find the first content token in source **lines** of an anchored collection **node** after its anchor and optional tag.
+    private def collection_start(
+      node : YAML::Nodes::Node,
+      lines : Array(String),
+    ) : Tuple(Int32, Int32)
+      return {node.start_line, node.start_column} unless node.anchor
+
+      anchor_pending = true
+      tag_pending = !node.tag.nil?
+      line_number = node.start_line
+      column = node.start_column
+
+      while line = lines[line_number - 1]?
+        while column <= line.size
+          char = line[column - 1]
+          if char.whitespace?
+            column += 1
+            next
+          end
+          break if char == '#'
+
+          if char == '&' && anchor_pending
+            anchor_pending = false
+          elsif char == '!' && tag_pending
+            tag_pending = false
+          else
+            return {line_number, column}
+          end
+
+          while column <= line.size && !line[column - 1].whitespace?
+            column += 1
+          end
+        end
+
+        line_number += 1
+        column = 1
+      end
+
+      raise ArgumentError.new("Parsed anchored collection is missing its content")
     end
   end
 end

@@ -515,7 +515,7 @@ describe "importing parsed YAML documents" do
     doc.to_kyaml.should contain(" gap\n  outer:")
   end
 
-  it "keep a merge that actually merges on the legacy processing path" do
+  it "keep a comment on the enclosing entry when its value contains an inline merge" do
     doc = KYAML.parse_doc(<<-YAML)
       outer: # gap
         <<: {x: 1}
@@ -523,6 +523,7 @@ describe "importing parsed YAML documents" do
     expected = <<-KYAML
       ---
       {
+        # gap
         outer: {
           x: 1,
         },
@@ -530,8 +531,8 @@ describe "importing parsed YAML documents" do
 
       KYAML
     doc.root["outer"]["x"].as_i.should eq(1)
+    doc.comments.should eq([KYAML::Comment.new(" gap", 1, 8)])
     doc.to_kyaml.should eq(expected)
-    doc.to_kyaml.should_not contain("# gap")
   end
 
   it "imports a YAML merge operation symbol key with a scalar value as a mapping string key without actually applying merge operations" do
@@ -577,14 +578,26 @@ describe "importing parsed YAML documents" do
     doc.to_kyaml.should contain("  # gap\n  outer:")
   end
 
-  it "falls back to legacy behavior when applying merge operations, leaving out the ambiguous comment" do
+  it "fallback to legacy behavior when a child inside the removed merge operand owns a comment" do
     doc = KYAML.parse_doc(<<-YAML)
-      outer: # gap
-        <<: {x: 1}
+      <<:
+        a: 1 # inside
+        b: 2
 
       YAML
-    doc.root["outer"]["x"].as_i.should eq(1)
-    doc.to_kyaml.should_not contain("# gap")
+
+    expected = <<-KYAML
+      ---
+      {
+        a: 1,
+        b: 2,
+      }
+
+      KYAML
+    doc.root.as_h.keys.should eq(["a", "b"])
+    doc.comments.should eq([KYAML::Comment.new(" inside", 2, 8)])
+    doc.to_kyaml.should eq(expected)
+    doc.clone.to_kyaml.should eq(doc.to_kyaml)
   end
 
   it "attaches a comment after a list dash to the actual list item" do

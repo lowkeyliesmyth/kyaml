@@ -17,11 +17,7 @@ module KYAML
     Validator.validate(node, strict)
     KYAML::Any.new(YAML::ParseContext.new, node)
   rescue ex : YAML::ParseException
-    raise KYAML::ParseError.new(
-      ex.message || "YAML parse error",
-      ex.line_number,
-      ex.column_number,
-    )
+    raise KYAML::ParseError.new(ex)
   end
 
   # Yield each doc from **input** in order without retaining comments. **strict** uses the rules as `KYAML.parse`.
@@ -34,11 +30,7 @@ module KYAML
       yield KYAML::Any.new(YAML::ParseContext.new, node)
     end
   rescue ex : YAML::ParseException
-    raise KYAML::ParseError.new(
-      ex.message || "YAML parse error",
-      ex.line_number,
-      ex.column_number,
-    )
+    raise KYAML::ParseError.new(ex)
   end
 
   # Return all docs from **input** in order without comments. **strict** uses the rules as `KYAML.parse`.
@@ -59,11 +51,7 @@ module KYAML
     root = KYAML::Any.new(YAML::ParseContext.new, node)
     KYAML::Doc.from_parsed(root, KYAML::CommentScanner.scan(text), yaml_doc, text.lines)
   rescue ex : YAML::ParseException
-    raise KYAML::ParseError.new(
-      ex.message || "YAML parse error",
-      ex.line_number,
-      ex.column_number,
-    )
+    raise KYAML::ParseError.new(ex)
   end
 
   # Yield each doc from **input** with its comments and in order. **strict** uses the rules as `KYAML.parse`.
@@ -93,11 +81,7 @@ module KYAML
       yield KYAML::Doc.from_parsed(root, doc_buckets[i], yaml_doc, source_lines)
     end
   rescue ex : YAML::ParseException
-    raise KYAML::ParseError.new(
-      ex.message || "YAML parse error",
-      ex.line_number,
-      ex.column_number,
-    )
+    raise KYAML::ParseError.new(ex)
   end
 
   # Parse all K/YAML **input** docs in order with their comments.  **strict** uses the rules as `KYAML.parse`.

@@ -1,3 +1,5 @@
+require "yaml"
+
 module KYAML
   # Rescue KYAML errors as a group.
   class Error < Exception
@@ -28,6 +30,13 @@ module KYAML
                    ""
                  end
       super("#{message}#{location}")
+    end
+
+    # Wrap **exception** to preserve its message formatting and source location but allow for overriding the message content.
+    def initialize(exception : YAML::ParseException)
+      @line = exception.line_number
+      @column = exception.column_number
+      super(exception.message || "YAML parse error at line #{@line}, column #{@column}")
     end
   end
 
