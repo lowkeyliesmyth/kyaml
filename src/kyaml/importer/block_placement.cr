@@ -43,14 +43,15 @@ module KYAML
       line[0, comment.column - 1].strip.empty?
     end
 
-    # Search a block **sequence** for the location that a **comment** is attached.
+    # Search a block **sequence** for the location that a **comment** is attached. Use the original source **lines** to determine the block's indentation.
     private def sequence_block_hit(
       comment : KYAML::Comment,
       sequence : YAML::Nodes::Sequence,
+      lines : Array(String),
     ) : BlockHit?
       return if sequence.nodes.empty?
 
-      indent = sequence.start_column
+      indent = collection_start(sequence, lines)[1]
       previous : YAML::Nodes::Node? = nil
       following : YAML::Nodes::Node? = nil
 
@@ -62,7 +63,7 @@ module KYAML
         previous = elem
       end
 
-      nested = previous.try { |v| nested_block_hit(comment, v) }
+      nested = previous.try { |v| nested_block_hit(comment, v, lines) }
       return nested if nested && nested.indent > indent
       return nested if comment.column < indent
 
@@ -77,10 +78,11 @@ module KYAML
       end
     end
 
-    # Search a block **mapping** for the location that a **comment** is attached.
+    # Search a block **mapping** for the location that a **comment** is attached. Use the original source **lines** to determine the block's indentation.
     private def mapping_block_hit(
       comment : KYAML::Comment,
       mapping : YAML::Nodes::Mapping,
+      lines : Array(String),
     ) : BlockHit?
       first = mapping.nodes.first?
       return unless first
@@ -96,7 +98,7 @@ module KYAML
         previous = v
       end
 
-      nested = previous.try { |v| nested_block_hit(comment, v) }
+      nested = previous.try { |v| nested_block_hit(comment, v, lines) }
       if nested && nested.indent > indent
         return nested
       end
@@ -116,20 +118,21 @@ module KYAML
       end
     end
 
-    # Search a nested block collection **node** for the location that a **comment** is attached.
+    # Search a nested block collection **node** for the location that a **comment** is attached. Use the original source **lines** to determine the block's indentation.
     #
     # Return `nil` if the comment isn't found attached to the node or if the node isn't actually a block collection.
     private def nested_block_hit(
       comment : KYAML::Comment,
       node : YAML::Nodes::Node,
+      lines : Array(String),
     ) : BlockHit?
       return if comment.line < node.start_line
 
       case node
       when YAML::Nodes::Mapping
-        mapping_block_hit(comment, node) if node.style.block?
+        mapping_block_hit(comment, node, lines) if node.style.block?
       when YAML::Nodes::Sequence
-        sequence_block_hit(comment, node) if node.style.block?
+        sequence_block_hit(comment, node, lines) if node.style.block?
       end
     end
 
@@ -153,9 +156,9 @@ module KYAML
 
       case root
       when YAML::Nodes::Mapping
-        mapping_block_hit(comment, root) if root.style.block?
+        mapping_block_hit(comment, root, lines) if root.style.block?
       when YAML::Nodes::Sequence
-        sequence_block_hit(comment, root) if root.style.block?
+        sequence_block_hit(comment, root, lines) if root.style.block?
       end
     end
   end

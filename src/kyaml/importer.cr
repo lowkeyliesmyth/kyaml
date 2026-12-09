@@ -34,10 +34,9 @@ module KYAML
 
     # Build an owned tree with normalized **root** values, the parsed **yaml_doc**'s node structure to attach **comments** to the right owner nodes.
     #
-    # Return `nil` if if the doc can't be imported safely because of comments with ambiguous owners.
-    #
+    # Return `Rejected` with the location of the first comment whose placement is unsupported    #
     # TODO: This thing is monstrous, circle back to split it up.
-    def import(root : KYAML::Any, comments : Array(KYAML::Comment), yaml_doc : YAML::Nodes::Document, source_lines : Array(String)) : Owned::Tree? | Rejected # ameba:disable Metrics/CyclomaticComplexity
+    def import(root : KYAML::Any, comments : Array(KYAML::Comment), yaml_doc : YAML::Nodes::Document, source_lines : Array(String)) : Owned::Tree | Rejected # ameba:disable Metrics/CyclomaticComplexity
       source = yaml_doc.nodes.first?
       unless source
         raise ArgumentError.new("Parsed source is missing its value") unless root.raw.nil?
@@ -53,13 +52,8 @@ module KYAML
         return Owned::Tree.from_any(root)
       end
 
-      check_discarded = false
-      unless attachable_source?(source)
-        return Owned::Tree.from_any(root) if comments.empty?
-        return unless attachable_source?(source, allow_discards: true)
-
-        check_discarded = true
-      end
+      check_discarded = !ordinary?(source)
+      return Owned::Tree.from_any(root) if check_discarded && comments.empty?
 
       header = [] of KYAML::Comment
       owners = CommentOwners.new
@@ -69,7 +63,7 @@ module KYAML
       comments.each do |comment|
         if header_comment?(comment, source, yaml_doc)
           header << comment
-        elsif key = trailing_key_for(comment, source)
+        elsif key = trailing_key_for(comment, source, source_lines)
           (owners.leading[key] ||= [] of KYAML::Comment) << comment
         elsif key = trailing_value_key_for(comment, source)
           (owners.trailing[key] ||= [] of KYAML::Comment) << comment
@@ -128,41 +122,9 @@ module KYAML
       result
     end
 
-    # Check whether the parsed YAML **node** can be matched to the imported value so that comments can be attached to the correct entries and elements.
-    # Set **allow_discards** to admit repeated dupe scalar keys and effective merges, both of which technically discard entries. Anchors and aliases are still rejected.
-    private def attachable_source?(node : YAML::Nodes::Node, *, allow_discards : Bool = false) : Bool # ameba:disable Metrics/CyclomaticComplexity
-      return false if node.anchor
-
-      case node
-      when YAML::Nodes::Alias
-        false
-      when YAML::Nodes::Scalar
-        true
-      when YAML::Nodes::Sequence
-        node.nodes.all? { |child| attachable_source?(child, allow_discards: allow_discards) }
-      when YAML::Nodes::Mapping
-        keys = Set(String).new
-        node.each do |k, v|
-          unless k.is_a?(YAML::Nodes::Scalar)
-            raise ArgumentError.new("Parsed source node has a non-scalar key")
-          end
-
-          unless allow_discards
-            return false if k.value == "<<" && merge_operand?(k, v)
-            return false unless keys.add?(k.value)
-          end
-          return false unless attachable_source?(k, allow_discards: allow_discards)
-          return false unless attachable_source?(v, allow_discards: allow_discards)
-        end
-        true
-      else
-        raise ArgumentError.new("Unexpected YAML source node: #{node.class}")
-      end
-    end
-
-    # A **node** is "ordinary" when it has no duped keys, merge keys, anchors, or aliases. And thus doesn't trigger the "legacy" uneditable behavior.
+    # Check whether a **node** can be attached without checking for comments lost during normalization.
     #
-    # Skip source nodes whose comments could become ambiguous after normalization.
+    # A node is "ordinary" if its comments are unambiguously owned after normalization.
     private def ordinary?(node : YAML::Nodes::Node) : Bool
       return false if node.anchor
 
@@ -191,12 +153,20 @@ module KYAML
       end
     end
 
-    # Attach **owners**' comments onto **dest** owned node by walking it alongside the raw **source** YAML node.
+    # Attach **owners**' comments onto the **dest** owned node by walking it alongside the raw **source** YAML node.
     private def attach(
       dest : Owned::Node,
       source : YAML::Nodes::Node,
       owners : CommentOwners,
     ) : Nil
+      if source.is_a?(YAML::Nodes::Alias)
+        target = source.value
+        raise ArgumentError.new("Parsed alias is missing its target") unless target
+
+        # The caller already added the comments next to the alias. Don't copy comments from the original value.
+        attach(dest, target, CommentOwners.new)
+        return
+      end
       case dest
       when Owned::Mapping
         source_mapping = source.as?(YAML::Nodes::Mapping)
@@ -297,19 +267,21 @@ module KYAML
       pairs
     end
 
-    # Check a `<<` **key** to assess if **value** can be merged. Explicitly string-tagged keys are treated as literal keys.
+    # Check whether **value** is an effective merge operand for **key**. Alias operands are resolved the same way the parser does.
     private def merge_operand?(
       key : YAML::Nodes::Scalar,
       value : YAML::Nodes::Node,
     ) : Bool
       return false if key.tag == "tag:yaml.org,2002:str"
 
-      case value
-      when YAML::Nodes::Mapping, YAML::Nodes::Alias
+      operand = value.is_a?(YAML::Nodes::Alias) ? value.value : value
+      case operand
+      when YAML::Nodes::Mapping
         true
       when YAML::Nodes::Sequence
-        value.nodes.all? do |elem|
-          elem.is_a?(YAML::Nodes::Mapping) || elem.is_a?(YAML::Nodes::Alias)
+        operand.nodes.all? do |elem|
+          target = elem.is_a?(YAML::Nodes::Alias) ? elem.value : elem
+          target.is_a?(YAML::Nodes::Mapping)
         end
       else
         false
