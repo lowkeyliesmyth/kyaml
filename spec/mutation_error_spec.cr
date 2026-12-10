@@ -151,3 +151,57 @@ describe KYAML::UnsupportedDocError do
     raised.path.should eq(["name"])
   end
 end
+
+describe KYAML::InvalidPathError do
+  it "reports that the path is empty when setting a value" do
+    error = KYAML::InvalidPathError.new(KYAML::MutationOperation::Set, [] of String)
+
+    error.operation.should eq(KYAML::MutationOperation::Set)
+    error.path.should be_empty
+  end
+end
+
+describe KYAML::MissingPathError do
+  it "keeps the missing key and its position after the original path is cleared" do
+    path = ["spec", "ports", "name"]
+    error = KYAML::MissingPathError.new(KYAML::MutationOperation::Set, path, 1, path[1])
+    path.clear
+
+    error.path.should eq(["spec", "ports", "name"])
+    error.segment_index.should eq(1)
+    error.key.should eq("ports")
+  end
+end
+
+describe KYAML::ExpectedMappingError do
+  it "shows whether a list was found at the top level or under the first key in the path" do
+    operation = KYAML::MutationOperation::Set
+    root = KYAML::ExpectedMappingError.new(operation, {"name"}, nil, "sequence")
+    inside = KYAML::ExpectedMappingError.new(operation, {"items", "name"}, 0, "sequence")
+
+    root.segment_index.should be_nil
+    inside.segment_index.should eq(0)
+    inside.actual.should eq("sequence")
+  end
+end
+
+describe KYAML::InvalidMutationValueError do
+  it "keeps both paths and the original error when part of the new value is invalid" do
+    path = ["spec"]
+    value_path = ["ports", 1] of String | Int32
+    cause = OverflowError.new
+    error = KYAML::InvalidMutationValueError.new(
+      KYAML::MutationOperation::Set,
+      path,
+      value_path,
+      "Integer out of range",
+      cause,
+    )
+    path.clear
+    value_path.clear
+
+    error.path.should eq(["spec"])
+    error.value_path.should eq(["ports", 1])
+    error.cause.should be(cause)
+  end
+end

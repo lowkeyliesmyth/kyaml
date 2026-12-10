@@ -109,6 +109,62 @@ module KYAML
     end
   end
 
+  # Raised when a mutation path contains no segment keys.
+  class InvalidPathError < MutationError
+    def initialize(operation : MutationOperation, path : Indexable(String))
+      super(operation, path, "Mutation requires at least one path segment")
+    end
+  end
+
+  # Raised when the intermediate **key** is missing at **segment_index** in the mutation **path** when applying **operation**.
+  class MissingPathError < MutationError
+    getter segment_index : Int32
+    getter key : String
+
+    def initialize(
+      operation : MutationOperation,
+      path : Indexable(String),
+      @segment_index : Int32,
+      @key : String,
+    )
+      super(operation, path, "Missing key #{@key.inspect} at path segment #{@segment_index}")
+    end
+  end
+
+  # Raised when traversal requires a mapping but instead gets a value of kind **actual**.
+  # A nil **segment_index** indentifies the doc root, and zero identifies the value at the first key.
+  class ExpectedMappingError < MutationError
+    getter segment_index : Int32?
+    getter actual : String
+
+    def initialize(
+      operation : MutationOperation,
+      path : Indexable(String),
+      @segment_index : Int32?,
+      @actual : String,
+    )
+      location = @segment_index.nil? ? "root" : "path segment #{@segment_index}"
+      super(operation, path, "Expected a mapping at #{location}, found #{@actual}")
+    end
+  end
+
+  # Raised when a value proposed at **value_path** for a mutation is invalid.
+  # The value path points to the invalid part. If the path is empty, the proposed value itself is invalid.
+  class InvalidMutationValueError < MutationError
+    getter value_path : Array(String | Int32)
+
+    def initialize(
+      operation : MutationOperation,
+      path : Indexable(String),
+      value_path : Indexable(String | Int32),
+      message : String,
+      cause : Exception? = nil,
+    )
+      @value_path = Array(String | Int32).new(value_path.size) { |idx| value_path[idx] }
+      super(operation, path, message, cause)
+    end
+  end
+
   # Report a managed mutation attempt on a non-editable document.
   class UnsupportedDocError < MutationError
     # Return the primary reason editing is unsupported.
