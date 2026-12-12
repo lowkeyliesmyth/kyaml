@@ -107,7 +107,7 @@ module KYAML
 
     # Store mapping entries in order without merging their identities.
     class Mapping < Node
-      getter entries : Array(Entry)
+      property entries : Array(Entry)
       getter tail : Array(KYAML::Comment)
 
       # Store the ordered **entries** and the **tail** comments.
