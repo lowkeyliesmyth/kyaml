@@ -13,6 +13,16 @@ private class BrokenSetKey
   end
 end
 
+private class RedirectingSetKey
+  def initialize(@path : Array(String))
+  end
+
+  def to_s : String
+    @path[-1] = "other"
+    "count"
+  end
+end
+
 describe "KYAML::Doc#set against scalar values" do
   it "appends keys while preserving replacement order and compares normalized values" do
     doc = KYAML.parse_doc("{head: 1, spec: {}, tail: 3}")
@@ -144,8 +154,8 @@ describe "KYAML::Doc#set against scalar values" do
   end
 end
 
-describe "KYAML::Doc#set against collection values" do
-  it "copies nested collections independently when inserting shared inputs" do
+describe "KYAML::Doc#set with collections" do
+  it "copies shared collections separately" do
     doc = KYAML.parse_doc(<<-YAML)
       {
         spec: {},
@@ -172,7 +182,7 @@ describe "KYAML::Doc#set against collection values" do
     KYAML.parse(doc.to_kyaml).should eq(doc.root)
   end
 
-  it "isolates replacement values from subsequent changes to a KYAML::Any input" do
+  it "keeps replacements unchanged when the input changes" do
     doc = KYAML.parse_doc(<<-YAML)
       {
         head: 1,
@@ -191,7 +201,7 @@ describe "KYAML::Doc#set against collection values" do
     KYAML.parse(doc.to_kyaml).should eq(doc.root)
   end
 
-  it "retains the original mapping order for an equal replacement" do
+  it "keeps key order when the mapping is equal" do
     doc = KYAML.parse_doc(<<-YAML)
       {
         a: 0,
@@ -209,7 +219,7 @@ describe "KYAML::Doc#set against collection values" do
     set_snapshot(doc).should eq(before)
   end
 
-  it "uses the provided mapping order for an unequal replacement" do
+  it "uses the new key order when the mapping changes" do
     doc = KYAML.parse_doc(<<-YAML)
       {
         a: 0,
@@ -224,10 +234,11 @@ describe "KYAML::Doc#set against collection values" do
     doc.set(["config"], {"a" => [1], "b" => [3]}).should be_true
 
     doc.root.as_h.keys.should eq(["a", "config", "z"])
+    doc.root["config"].as_h.keys.should eq(["a", "b"])
     doc.root["config"]["b"][0].should eq(3)
   end
 
-  it "treats sequence order as significant" do
+  it "updates a sequence when its order changes" do
     doc = KYAML.parse_doc("{ports: [80, 443]}")
 
     doc.set(["ports"], [80, 443]).should be_false
@@ -236,7 +247,7 @@ describe "KYAML::Doc#set against collection values" do
     doc.root["ports"].as_a.map(&.as_i).should eq([443, 80])
   end
 
-  it "accepts empty collections and empty normalized mapping keys" do
+  it "accepts empty collections and empty keys" do
     doc = KYAML.parse_doc("{}")
 
     doc.set(["items"], Array(String).new).should be_true
@@ -250,8 +261,8 @@ describe "KYAML::Doc#set against collection values" do
   end
 end
 
-describe "KYAML::Doc#set recursive value validation" do
-  it "reports a nested int conversion failure relative to the proposed value" do
+describe "KYAML::Doc#set with invalid nested values" do
+  it "reports a relative integer overflow location in the input" do
     doc = KYAML.parse_doc("spec: {} # keep")
     before = set_snapshot(doc)
     value = {:ports => [80_u64, UInt64::MAX]}
@@ -267,7 +278,23 @@ describe "KYAML::Doc#set recursive value validation" do
     set_snapshot(doc).should eq(before)
   end
 
-  it "rejects a non-finite float inside a wrapped collection" do
+  it "rejects colliding keys as an error even if normalizing them would  result in a no-op equal value" do
+    doc = KYAML.parse_doc(%({"config": [{"1": "new"}]}))
+    before = set_snapshot(doc)
+    collision = {1 => "old", "1" => "new"}
+
+    error = expect_raises(KYAML::InvalidMutationValueError) do
+      doc.set(["config"], [collision])
+    end
+
+    error.operation.should eq(KYAML::MutationOperation::Set)
+    error.path.should eq(["config"])
+    error.value_path.should eq([0, "1"])
+    error.cause.should be_nil
+    set_snapshot(doc).should eq(before)
+  end
+
+  it "rejects a non-finite float inside a wrapped KYAML::Any sequence" do
     doc = KYAML.parse_doc("config: 1 # keep")
     before = set_snapshot(doc)
     value = KYAML::Any.new([KYAML::Any.new(Float64::NAN)])
@@ -281,7 +308,7 @@ describe "KYAML::Doc#set recursive value validation" do
     set_snapshot(doc).should eq(before)
   end
 
-  it "reports the repeated conference in a cycle through an array and a mapping" do
+  it "reports cycle reference locations" do
     doc = KYAML.parse_doc("config: 1 # keep")
     before = set_snapshot(doc)
     cycle = [] of KYAML::Any
@@ -311,7 +338,7 @@ describe "KYAML::Doc#set recursive value validation" do
     set_snapshot(doc).should eq(before)
   end
 
-  it "identifies the conflicting normalized key inside a sequence" do
+  it "reports duplicate post-normalized keys" do
     doc = KYAML.parse_doc("config: 1 # keep")
     before = set_snapshot(doc)
     collision = {1 => "old", "1" => "new"}
@@ -325,7 +352,7 @@ describe "KYAML::Doc#set recursive value validation" do
     set_snapshot(doc).should eq(before)
   end
 
-  it "rejects malformed UTF8 in a proposed mapping key" do
+  it "rejects proposed invalid UTF8 keys" do
     doc = KYAML.parse_doc("config: 1 # keep")
     before = set_snapshot(doc)
     malformed = String.new(Bytes[0xff_u8])
@@ -338,7 +365,7 @@ describe "KYAML::Doc#set recursive value validation" do
     set_snapshot(doc).should eq(before)
   end
 
-  it "continues normalizing colliding keys during emission" do
+  it "emits the last value when a post-normalized key becomes a duplicate string" do
     collision = {1 => "old", "1" => "new"}
 
     emitted = KYAML.emit(collision)
@@ -346,7 +373,7 @@ describe "KYAML::Doc#set recursive value validation" do
     KYAML.parse(emitted).should eq(KYAML.parse(%({"1": "new"})))
   end
 
-  it "propagates an unexpected key conversion failure unchanged" do
+  it "raises the original error when key conversion fails" do
     doc = KYAML.parse_doc("config: 1 # keep")
     before = set_snapshot(doc)
     failure = ArgumentError.new("key conversion failed")
@@ -361,5 +388,65 @@ describe "KYAML::Doc#set recursive value validation" do
 
     doc.set(["config"], {"valid" => true}).should be_true
     doc.root["config"]["valid"].as_bool.should be_true
+  end
+end
+
+describe "KYAML::Doc#set path and failure guarantees" do
+  it "treats dotted and filesystem-looking segments as only keys" do
+    doc = KYAML::Doc.new(KYAML.parse("{}"), [] of KYAML::Comment)
+
+    doc.set(["a.b"], {"../config" => 1}).should be_true
+    doc.set({"a.b", "../config"}, 2).should be_true
+    doc.set({"a.b", "./config"}, 3).should be_true
+
+    doc.root.as_h.keys.should eq(["a.b"])
+    doc.root["a.b"].as_h.keys.should eq(["../config", "./config"])
+    doc.root["a.b"]["../config"].as_i.should eq(2)
+    KYAML.parse(doc.to_kyaml).should eq(doc.root)
+  end
+
+  it "writes to the original location even if converting a key changes the supplied path" do
+    doc = KYAML.parse_doc("{spec: {target: 1, other: 2}}")
+    path = ["spec", "target"]
+    key = RedirectingSetKey.new(path)
+
+    doc.set(path, {key => 3}).should be_true
+
+    path.should eq(["spec", "other"])
+    doc.root["spec"]["target"]["count"].as_i.should eq(3)
+    doc.root["spec"]["other"].as_i.should eq(2)
+  end
+
+  it "reports whether the path is blocked at the doc root or at the first key" do
+    root = KYAML.parse_doc("42")
+    before = set_snapshot(root)
+
+    error = expect_raises(KYAML::ExpectedMappingError) do
+      root.set(["name"], 1)
+    end
+
+    error.segment_index.should be_nil
+    error.actual.downcase.should contain("scalar")
+    set_snapshot(root).should eq(before)
+
+    doc = KYAML.parse_doc("items: [] # keep\ntail: 2\n")
+    before = set_snapshot(doc)
+
+    error = expect_raises(KYAML::ExpectedMappingError) do
+      doc.set({"items", "name"}, 1)
+    end
+
+    error.operation.should eq(KYAML::MutationOperation::Set)
+    error.path.should eq(["items", "name"])
+    error.segment_index.should eq(0)
+    error.actual.downcase.should contain("sequence")
+    set_snapshot(doc).should eq(before)
+
+    copy = doc.clone
+    copy.set(["items"], [1]).should be_true
+    set_snapshot(doc).should eq(before)
+
+    doc.set(["items"], [2]).should be_true
+    copy.root["items"][0].as_i.should eq(1)
   end
 end

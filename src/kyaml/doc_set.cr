@@ -4,18 +4,24 @@ require "./doc_set_value"
 
 module KYAML
   class Doc
-    # Insert or replace **value** at the mapping keys in **path**.
+    # Insert or replace **value** at the mapping entry identified by **path**.
     #
-    # Accepts supported scalars, `KYAML::Any`, and recursively nested arrays and hashes. The provided value is normalized and copied before actually applying to the doc.
+    # Accepts supported scalars, `KYAML::Any`, and recursively nested arrays and hashes. The provided value is normalized and copied before actually applying to the doc. Empty strings, dots, and slashes are valid key content. Missing intermediate mappings are not auto-created.
     #
-    # Returns true when a new entry is successfully appended or when an existing value is updated.
-    # Replacement preserves the entry's position and comments and discards the old value subtree and its comments.
-    #
+    # Return true when a new entry is successfully appended or when an existing value is updated. Replacement preserves the entry's position and comments and discards the old value subtree and its comments.
     # Return false when the normalized value is deeply equal. Mapping equality ignores entry order.
     #
     # Raise on an empty path, missing intermediate key, or if the path's parent isn't a mapping.
     #
-    # This is not parallel safe, so callers must serialize any mutations and emission applied against the same doc.
+    # Failed operations leave the doc unchanged. Callers must serialize mutations and emission on the same doc.
+    #
+    # ```
+    # doc = KYAML.parse_doc("{spec: {replicas: 1}}")
+    # doc.set({"spec", "replicas"}, 3)   # => true
+    # doc.set({"spec", "replicas"}, 3)   # => false
+    # doc.set({"spec", "enabled"}, true) # => true
+    # doc.root["spec"]["replicas"].as_i  # => 3
+    # ```
     def set(path : Indexable(String), value) : Bool
       keys = Array(String).new(path.size) { |idx| path[idx] }
       op = MutationOperation::Set

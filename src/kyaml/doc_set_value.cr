@@ -54,7 +54,7 @@ module KYAML
         invalid(ex.message || "Invalid scalar", ex)
       end
 
-      # Copy and normalized each element in **value**.
+      # Copy and normalize each element in **value**.
       def build(value : Array) : KYAML::Any
         within(value.object_id) do
           items = value.map_with_index do |item, idx|
@@ -68,7 +68,7 @@ module KYAML
         end
       end
 
-      # Copy **value in iteration order and reject keys that normalize to the same string.
+      # Copy **value** in iteration order and reject keys that normalize to the same string.
       def build(value : Hash) : KYAML::Any
         within(value.object_id) do
           result = {} of String => KYAML::Any
@@ -104,7 +104,8 @@ module KYAML
         result
       end
 
-      # Raise at the current value's path location and report **message* and an optional **cause**.
+      # Report **message** and an optional originating **cause** at the current location within the proposed value.
+
       private def invalid(message : String, cause : Exception? = nil) : NoReturn
         raise InvalidMutationValueError.new(
           MutationOperation::Set,
