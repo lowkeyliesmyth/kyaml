@@ -109,6 +109,17 @@ module KYAML
     end
   end
 
+  # Raise when you can't rename an entry to a key that another entry in the same mapping already uses.
+  class RenameConflictError < MutationError
+    # Return the requested destination key.
+    getter new_key : String
+
+    # Record the source **path** and conflicting destination **new_key**.
+    def initialize(path : Indexable(String), @new_key : String)
+      super(MutationOperation::Rename, path, "Mapping already contains key #{@new_key.inspect}")
+    end
+  end
+
   # Raised when a mutation path contains no segment keys.
   class InvalidPathError < MutationError
     def initialize(operation : MutationOperation, path : Indexable(String))
@@ -116,7 +127,8 @@ module KYAML
     end
   end
 
-  # Raised when the intermediate **key** is missing at **segment_index** in the mutation **path** when applying **operation**.
+  # Raised when the required **key** is missing at **segment_index** in the mutation **path** when applying **operation**.
+
   class MissingPathError < MutationError
     getter segment_index : Int32
     getter key : String
