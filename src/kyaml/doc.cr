@@ -17,7 +17,7 @@ module KYAML
       protected getter root : KYAML::Any
       protected getter comments : Array(KYAML::Comment)
       protected getter yaml_doc : YAML::Nodes::Document?
-      protected getter reason : UnsupportedDocReason?
+      protected getter reason : UnsupportedDocReason
       protected getter source_line : Int32?
       protected getter source_column : Int32?
 
@@ -25,7 +25,7 @@ module KYAML
         @root : KYAML::Any,
         @comments : Array(KYAML::Comment),
         @yaml_doc : YAML::Nodes::Document?,
-        @reason : UnsupportedDocReason? = nil,
+        @reason : UnsupportedDocReason,
         @source_line : Int32? = nil,
         @source_column : Int32? = nil,
       )
