@@ -4,7 +4,16 @@ private def set_snapshot(doc : KYAML::Doc)
   {doc.root, doc.comments, doc.to_kyaml, doc.clone.to_kyaml}
 end
 
-describe "KYAML::Doc#set with scalar values" do
+private class BrokenSetKey
+  def initialize(@failure : Exception)
+  end
+
+  def to_s : String
+    raise @failure
+  end
+end
+
+describe "KYAML::Doc#set against scalar values" do
   it "appends keys while preserving replacement order and compares normalized values" do
     doc = KYAML.parse_doc("{head: 1, spec: {}, tail: 3}")
 
@@ -132,5 +141,225 @@ describe "KYAML::Doc#set with scalar values" do
     error.value_path.should be_empty
 
     set_snapshot(doc).should eq(before)
+  end
+end
+
+describe "KYAML::Doc#set against collection values" do
+  it "copies nested collections independently when inserting shared inputs" do
+    doc = KYAML.parse_doc(<<-YAML)
+      {
+        spec: {},
+        tail: 0
+      }
+      YAML
+    shared = {"count" => 1}
+    input = {:left => shared, :right => shared}
+
+    doc.set({"spec", "config"}, input).should be_true
+
+    shared["count"] = 9
+    input.clear
+
+    config = doc.root["spec"]["config"]
+    config.as_h.keys.should eq(["left", "right"])
+    config["left"]["count"].as_i.should eq(1)
+    config["right"]["count"].as_i.should eq(1)
+
+    doc.set({"spec", "config", "left", "count"}, 2).should be_true
+
+    doc.root["spec"]["config"]["left"]["count"].as_i.should eq(2)
+    doc.root["spec"]["config"]["right"]["count"].as_i.should eq(1)
+    KYAML.parse(doc.to_kyaml).should eq(doc.root)
+  end
+
+  it "isolates replacement values from subsequent changes to a KYAML::Any input" do
+    doc = KYAML.parse_doc(<<-YAML)
+      {
+        head: 1,
+        spec: {},
+        tail: 3
+      }
+      YAML
+    replacement = KYAML.parse("{ports: [80, 443]}")
+    doc.set(["spec"], replacement).should be_true
+
+    replacement["ports"].as_a.clear
+    replacement.as_h.clear
+
+    doc.root.as_h.keys.should eq(["head", "spec", "tail"])
+    doc.root["spec"]["ports"].as_a.map(&.as_i).should eq([80, 443])
+    KYAML.parse(doc.to_kyaml).should eq(doc.root)
+  end
+
+  it "retains the original mapping order for an equal replacement" do
+    doc = KYAML.parse_doc(<<-YAML)
+      {
+        a: 0,
+        config: {
+          b: [2],
+          a: [1]
+        },
+        z: 3,
+      }
+      YAML
+    before = set_snapshot(doc)
+    doc.set(["config"], {"a" => [1], "b" => [2]}).should be_false
+
+    doc.root["config"].as_h.keys.should eq(["b", "a"])
+    set_snapshot(doc).should eq(before)
+  end
+
+  it "uses the provided mapping order for an unequal replacement" do
+    doc = KYAML.parse_doc(<<-YAML)
+      {
+        a: 0,
+        config: {
+          b: [2],
+          a: [1]
+        },
+        z: 3,
+      }
+      YAML
+
+    doc.set(["config"], {"a" => [1], "b" => [3]}).should be_true
+
+    doc.root.as_h.keys.should eq(["a", "config", "z"])
+    doc.root["config"]["b"][0].should eq(3)
+  end
+
+  it "treats sequence order as significant" do
+    doc = KYAML.parse_doc("{ports: [80, 443]}")
+
+    doc.set(["ports"], [80, 443]).should be_false
+    doc.set(["ports"], [443, 80]).should be_true
+
+    doc.root["ports"].as_a.map(&.as_i).should eq([443, 80])
+  end
+
+  it "accepts empty collections and empty normalized mapping keys" do
+    doc = KYAML.parse_doc("{}")
+
+    doc.set(["items"], Array(String).new).should be_true
+    doc.set(["config"], Hash(String, Int32).new).should be_true
+    doc.set(["labels"], {"" => :ready}).should be_true
+
+    doc.root["items"].as_a.should be_empty
+    doc.root["config"].as_h.should be_empty
+    doc.root["labels"][""].as_s.should eq("ready")
+    KYAML.parse(doc.to_kyaml).should eq(doc.root)
+  end
+end
+
+describe "KYAML::Doc#set recursive value validation" do
+  it "reports a nested int conversion failure relative to the proposed value" do
+    doc = KYAML.parse_doc("spec: {} # keep")
+    before = set_snapshot(doc)
+    value = {:ports => [80_u64, UInt64::MAX]}
+
+    error = expect_raises(KYAML::InvalidMutationValueError) do
+      doc.set({"spec", "service"}, value)
+    end
+
+    error.operation.should eq(KYAML::MutationOperation::Set)
+    error.path.should eq(["spec", "service"])
+    error.value_path.should eq(["ports", 1])
+    error.cause.should be_a(OverflowError)
+    set_snapshot(doc).should eq(before)
+  end
+
+  it "rejects a non-finite float inside a wrapped collection" do
+    doc = KYAML.parse_doc("config: 1 # keep")
+    before = set_snapshot(doc)
+    value = KYAML::Any.new([KYAML::Any.new(Float64::NAN)])
+
+    error = expect_raises(KYAML::InvalidMutationValueError) do
+      doc.set(["config"], value)
+    end
+
+    error.value_path.should eq([0])
+    error.cause.should be_a(KYAML::EmitError)
+    set_snapshot(doc).should eq(before)
+  end
+
+  it "reports the repeated conference in a cycle through an array and a mapping" do
+    doc = KYAML.parse_doc("config: 1 # keep")
+    before = set_snapshot(doc)
+    cycle = [] of KYAML::Any
+    cycle << KYAML::Any.new({"back" => KYAML::Any.new(cycle)})
+
+    error = expect_raises(KYAML::InvalidMutationValueError) do
+      doc.set(["config"], cycle)
+    end
+
+    error.value_path.should eq([0, "back"])
+    error.cause.should be_nil
+    set_snapshot(doc).should eq(before)
+  end
+
+  it "rejects a self-containing mapping" do
+    doc = KYAML.parse_doc("config: 1 # keep")
+    before = set_snapshot(doc)
+    cycle = {} of String => KYAML::Any
+    cycle["self"] = KYAML::Any.new(cycle)
+
+    error = expect_raises(KYAML::InvalidMutationValueError) do
+      doc.set(["config"], KYAML::Any.new(cycle))
+    end
+
+    error.value_path.should eq(["self"])
+    error.cause.should be_nil
+    set_snapshot(doc).should eq(before)
+  end
+
+  it "identifies the conflicting normalized key inside a sequence" do
+    doc = KYAML.parse_doc("config: 1 # keep")
+    before = set_snapshot(doc)
+    collision = {1 => "old", "1" => "new"}
+
+    error = expect_raises(KYAML::InvalidMutationValueError) do
+      doc.set(["config"], [collision])
+    end
+
+    error.value_path.should eq([0, "1"])
+    error.cause.should be_nil
+    set_snapshot(doc).should eq(before)
+  end
+
+  it "rejects malformed UTF8 in a proposed mapping key" do
+    doc = KYAML.parse_doc("config: 1 # keep")
+    before = set_snapshot(doc)
+    malformed = String.new(Bytes[0xff_u8])
+
+    error = expect_raises(KYAML::InvalidMutationValueError) do
+      doc.set(["config"], {malformed => 1})
+    end
+
+    error.value_path.should eq([malformed])
+    set_snapshot(doc).should eq(before)
+  end
+
+  it "continues normalizing colliding keys during emission" do
+    collision = {1 => "old", "1" => "new"}
+
+    emitted = KYAML.emit(collision)
+
+    KYAML.parse(emitted).should eq(KYAML.parse(%({"1": "new"})))
+  end
+
+  it "propagates an unexpected key conversion failure unchanged" do
+    doc = KYAML.parse_doc("config: 1 # keep")
+    before = set_snapshot(doc)
+    failure = ArgumentError.new("key conversion failed")
+    key = BrokenSetKey.new(failure)
+
+    raised = expect_raises(ArgumentError) do
+      doc.set(["config"], {key => 1})
+    end
+
+    raised.should be(failure)
+    set_snapshot(doc).should eq(before)
+
+    doc.set(["config"], {"valid" => true}).should be_true
+    doc.root["config"]["valid"].as_bool.should be_true
   end
 end

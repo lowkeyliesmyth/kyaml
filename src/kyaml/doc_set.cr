@@ -1,36 +1,45 @@
 require "./doc"
 require "./scalar"
-require "./to_kyaml"
+require "./doc_set_value"
 
 module KYAML
   class Doc
-    # Insert or replace the scalar **value** at the mapping keys in **path**.
+    # Insert or replace **value** at the mapping keys in **path**.
     #
-    # Return true for a successful insertion or replacement. Return false if the normalized value is equal and thus setting is a no-op.
-    def set(path : Indexable(String), value : Bool | Int | Float | String | Symbol | Char?) : Bool
+    # Accepts supported scalars, `KYAML::Any`, and recursively nested arrays and hashes. The provided value is normalized and copied before actually applying to the doc.
+    #
+    # Returns true when a new entry is successfully appended or when an existing value is updated.
+    # Replacement preserves the entry's position and comments and discards the old value subtree and its comments.
+    #
+    # Return false when the normalized value is deeply equal. Mapping equality ignores entry order.
+    #
+    # Raise on an empty path, missing intermediate key, or if the path's parent isn't a mapping.
+    #
+    # This is not parallel safe, so callers must serialize any mutations and emission applied against the same doc.
+    def set(path : Indexable(String), value) : Bool
       keys = Array(String).new(path.size) { |idx| path[idx] }
       op = MutationOperation::Set
       raise InvalidPathError.new(op, keys) if keys.empty?
 
       parent = mutation_parent(op, keys)
-      prepared = prepare_scalar(keys, value)
+      prepared = SetValue.new(keys).build(value)
       key = keys.last
 
       if entry = parent[key]?
-        old = entry.value
-        return false if old.is_a?(Owned::Scalar) && old.to_any == prepared.to_any
+        return false if entry.value.to_any == prepared
 
-        entry.value = prepared
+        entry.value = Owned::Tree.from_any(prepared).root
       else
-        # check that the emitter can write the new key before publishing the entry.
+        # Check that the emitter can write the new key before publishing its entry.
         Scalar.key(IO::Memory.new, key)
-        parent.entries = parent.entries + [Owned::Entry.new(key, prepared)]
+        node = Owned::Tree.from_any(prepared).root
+        parent.entries = parent.entries + [Owned::Entry.new(key, node)]
       end
       true
     end
 
     # Return the existing mapping that would contain the last key in **keys**.
-    # Validate the root before checking editability, using **op** to label the mutation in any raised errors.
+    # Validate the root before checking editability, labeling the mutation **op** in any raised errors.
     private def mutation_parent(op : MutationOperation, keys : Array(String)) : Owned::Mapping
       parent = case state = @state
                in LegacyState
@@ -70,30 +79,6 @@ module KYAML
 
       actual = node.is_a?(Owned::Scalar) ? "scalar (#{node.raw.class})" : "sequence"
       raise ExpectedMappingError.new(op, keys, index, actual)
-    end
-
-    # Normalize a scalar **value** to verify that the emitter can write it as valid utf8. The dest mapping path **keys** are passed in for error diagnostics.
-    private def prepare_scalar(keys : Array(String), value) : Owned::Scalar
-      raw = KYAML.normalize(value).as(Owned::Leaf)
-      if raw.is_a?(String) && !raw.valid_encoding?
-        raise InvalidMutationValueError.new(
-          MutationOperation::Set,
-          keys,
-          Array(String | Int32).new,
-          "String is not valid UTF8"
-        )
-      end
-
-      Scalar.float(IO::Memory.new, raw) if raw.is_a?(Float64)
-      Owned::Scalar.new(raw)
-    rescue ex : OverflowError | EmitError
-      raise InvalidMutationValueError.new(
-        MutationOperation::Set,
-        keys,
-        Array(String | Int32).new,
-        ex.message || "Invalid scalar",
-        cause: ex
-      )
     end
   end
 end

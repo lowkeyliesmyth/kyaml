@@ -151,6 +151,9 @@ module KYAML
   # Raised when a value proposed at **value_path** for a mutation is invalid.
   # The value path points to the invalid part. If the path is empty, the proposed value itself is invalid.
   class InvalidMutationValueError < MutationError
+    # Return the path location of the failure relative to the proposed value. Strings identify normalized mapping keys, and ints identify zero-based sequence ids.
+    # A collision identifies the conflicting normalized key, and a cycle identifies the repeated reference.
+    # An empty path identifies the proposed value directly.
     getter value_path : Array(String | Int32)
 
     def initialize(
