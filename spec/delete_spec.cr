@@ -1,9 +1,5 @@
 require "./spec_helper"
-
-private def delete_snapshot(doc : KYAML::Doc)
-  copy = doc.clone
-  {doc.root, doc.comments, doc.to_kyaml, copy.root, copy.comments, copy.to_kyaml}
-end
+require "./mutation_helpers_spec"
 
 describe "KYAML::Doc#delete" do
   it "removes a root entry and its subtree through every reference while leaving a clone untouched" do
@@ -38,24 +34,24 @@ describe "KYAML::Doc#delete" do
     doc.root["meta"].as_h.should be_empty
     KYAML.parse(doc.to_kyaml).should eq(doc.root)
 
-    before = delete_snapshot(doc)
+    before = mutation_snapshot(doc)
 
     doc.delete({"meta", "name"}).should be_false
-    delete_snapshot(doc).should eq(before)
+    mutation_snapshot(doc).should eq(before)
   end
 
-  it "returns false as a no-op for an missing target root key" do
+  it "returns false as a no-op for a missing target root key" do
     doc = KYAML.parse_doc("name: web # keep\ntail: 2\n")
-    before = delete_snapshot(doc)
+    before = mutation_snapshot(doc)
 
     doc.delete(["Name"]).should be_false
 
-    delete_snapshot(doc).should eq(before)
+    mutation_snapshot(doc).should eq(before)
   end
 
   it "raises on a missing intermediate parent key in the path instead of treating it like a missing target key" do
     doc = KYAML.parse_doc("{meta: {name: web}}")
-    before = delete_snapshot(doc)
+    before = mutation_snapshot(doc)
     path = ["meta", "labels", "app"]
 
     error = expect_raises(KYAML::MissingPathError) do
@@ -67,6 +63,6 @@ describe "KYAML::Doc#delete" do
     error.path.should eq(["meta", "labels", "app"])
     error.segment_index.should eq(1)
     error.key.should eq("labels")
-    delete_snapshot(doc).should eq(before)
+    mutation_snapshot(doc).should eq(before)
   end
 end
