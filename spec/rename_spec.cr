@@ -208,3 +208,87 @@ describe "KYAML::Doc#rename validation and failure atomicity" do
     doc.root.as_h.keys.should eq(["title", "tail"])
   end
 end
+
+describe "KYAML::Doc#rename literal keys and ordering" do
+  it "renames a solo-entry key to and from an empty string" do
+    doc = KYAML.parse_doc("{name: web}")
+
+    doc.rename(["name"], "").should be_true
+    doc.root.as_h.keys.should eq([""])
+    KYAML.parse(doc.to_kyaml)[""].as_s.should eq("web")
+
+    before = rename_snapshot(doc)
+    doc.rename([""], "").should be_false
+    rename_snapshot(doc).should eq(before)
+
+    doc.rename([""], "title").should be_true
+    doc.root.as_h.keys.should eq(["title"])
+    doc.root["title"].as_s.should eq("web")
+  end
+
+  it "rejects renaming existing key edge cases: empty keys and case-distinct keys" do
+    doc = KYAML.parse_doc(%({name: web, Name: api, "": other}))
+    before = rename_snapshot(doc)
+
+    ["", "Name"].each do |destination|
+      error = expect_raises(KYAML::RenameConflictError) do
+        doc.rename(["name"], destination)
+      end
+
+      error.operation.should eq(KYAML::MutationOperation::Rename)
+      error.path.should eq(["name"])
+      error.new_key.should eq(destination)
+      rename_snapshot(doc).should eq(before)
+    end
+  end
+
+  it "treats dotted and filesystem-path-looking keys as literal characters" do
+    doc = KYAML.parse_doc(%({"a.b": {first: 1, "../config": {ports: [80, 443]}, last: 3}}))
+    value = doc.root["a.b"]["../config"]
+    current = "../config"
+
+    ["./config", "path/to/config", "config.v2"].each do |destination|
+      doc.rename({"a.b", current}, destination).should be_true
+
+      nested = doc.root["a.b"]
+      nested.as_h.keys.should eq(["first", destination, "last"])
+      nested[destination].should eq(value)
+      KYAML.parse(doc.to_kyaml)["a.b"].as_h.keys.should eq(nested.as_h.keys)
+
+      current = destination
+    end
+  end
+
+  it "keeps entries in order when old key names are reused" do
+    doc = KYAML.parse_doc("{first: 1, middle: 2, last: 3}")
+
+    doc.rename(["first"], "head").should be_true
+    doc.root.as_h.keys.should eq(["head", "middle", "last"])
+
+    doc.rename(["middle"], "first").should be_true
+    doc.root.as_h.keys.should eq(["head", "first", "last"])
+
+    doc.rename(["last"], "middle").should be_true
+
+    result = KYAML.parse(doc.to_kyaml)
+    result.as_h.keys.should eq(["head", "first", "middle"])
+    result.as_h.values.map(&.as_i).should eq([1, 2, 3])
+    result.should eq(doc.root)
+  end
+
+  it "fails repeated key renames" do
+    doc = KYAML.parse_doc("name: web # keep\ntail: 2\n")
+    doc.rename(["name"], "title").should be_true
+    before = rename_snapshot(doc)
+
+    error = expect_raises(KYAML::MissingPathError) do
+      doc.rename(["name"], "title")
+    end
+
+    error.operation.should eq(KYAML::MutationOperation::Rename)
+    error.path.should eq(["name"])
+    error.segment_index.should eq(0)
+    error.key.should eq("name")
+    rename_snapshot(doc).should eq(before)
+  end
+end

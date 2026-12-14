@@ -5,12 +5,17 @@ module KYAML
   class Doc
     # Rename the existing mapping entry at **path** to **new_key**.
     #
-    # Path segments and the destination key are literal, case-sensitive strings. Empty strings and path-like dots and slashes are valid.
+    # Path segments and the destination key are literal, case-sensitive strings. Empty strings and path-like dots and slashes are valid key content.
     #
     # Return true when the key changes, with the entry's position, value subtree, and all associated comments preserved.
     # Return false when the existing key already equals **new_key**.
     #
     # Failed ops leave the doc unchanged. Callers must serialize mutations and emission against the same doc.
+    #
+    # Raise `InvalidPathError` for an empty path or `MissingPathError` for a missing source or intermediate key.
+    # Raise `ExpectedMappingError` for a non-mapping root or intermediate value.
+    # Raise `UnsupportedDocError` when the doc is uneditable for some reason.
+    # Raise `RenameConflictError` when another collection entry already contains the **new_key** string and renaming would create a duplicate key.
     #
     # ```
     # doc = KYAML.parse_doc("{metadata: {name: web}}")
