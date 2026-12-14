@@ -20,7 +20,7 @@ tasks:
 
   default:
     desc: Run default spec-lint checks
-    deps: [spec, lint]
+    deps: [spec, lint, typos]
 
   docs:
     desc: Generates API usage docs from inline docstrings
@@ -53,6 +53,11 @@ tasks:
     desc: Run Crystal specs
     cmds:
       - crystal spec --order random
+
+  typos:
+    desc: Identify typos
+    cmds:
+      - typos src/* spec/*
 
   bench:baseline:
     desc: Validate workloads and run a baseline benchmark

@@ -128,7 +128,6 @@ module KYAML
   end
 
   # Raised when the required **key** is missing at **segment_index** in the mutation **path** when applying **operation**.
-
   class MissingPathError < MutationError
     getter segment_index : Int32
     getter key : String
@@ -144,7 +143,7 @@ module KYAML
   end
 
   # Raised when traversal requires a mapping but instead gets a value of kind **actual**.
-  # A nil **segment_index** indentifies the doc root, and zero identifies the value at the first key.
+  # A nil **segment_index** identifies the doc root, and zero identifies the value at the first key.
   class ExpectedMappingError < MutationError
     getter segment_index : Int32?
     getter actual : String
