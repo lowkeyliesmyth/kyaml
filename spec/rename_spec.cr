@@ -1,5 +1,28 @@
 require "./spec_helper"
 
+private def rename_snapshot(doc : KYAML::Doc)
+  copy = doc.clone
+  {doc.root, doc.comments, doc.to_kyaml, copy.root, copy.comments, copy.to_kyaml}
+end
+
+# Represents a caller-supplied path whose second segment can't be retrieved.
+private class FailingRenamePath
+  include Indexable(String)
+
+  def initialize(@failure : Exception)
+  end
+
+  def size : Int32
+    2
+  end
+
+  def unsafe_fetch(index : Int) : String
+    return "missing" if index == 0
+
+    raise @failure
+  end
+end
+
 describe "KYAML::Doc#rename" do
   it "renames a key in place while leaving a clone unchanged" do
     doc = KYAML::Doc.new(
@@ -21,17 +44,17 @@ describe "KYAML::Doc#rename" do
     doc = KYAML.parse_doc("{meta: {name: app, tail: 2}}")
 
     doc.rename({"meta", "name"}, "Name").should be_true
-    before = doc.to_kyaml
+    before = rename_snapshot(doc)
 
     doc.rename({"meta", "Name"}, "Name").should be_false
 
     doc.root["meta"].as_h.keys.should eq(["Name", "tail"])
-    doc.to_kyaml.should eq(before)
+    rename_snapshot(doc).should eq(before)
   end
 
   it "a missing key counts as a rejection even if the names match as a no-op" do
     doc = KYAML.parse_doc("{meta: {}}")
-    before = doc.to_kyaml
+    before = rename_snapshot(doc)
 
     error = expect_raises(KYAML::MissingPathError) do
       doc.rename({"meta", "name"}, "name")
@@ -41,12 +64,12 @@ describe "KYAML::Doc#rename" do
     error.path.should eq(["meta", "name"])
     error.segment_index.should eq(1)
     error.key.should eq("name")
-    doc.to_kyaml.should eq(before)
+    rename_snapshot(doc).should eq(before)
   end
 
   it "rejects an existing target key even if the values match as a no-op" do
     doc = KYAML.parse_doc("{meta: {name: app, alias: app}}")
-    before = doc.to_kyaml
+    before = rename_snapshot(doc)
     path = ["meta", "name"]
 
     error = expect_raises(KYAML::RenameConflictError) do
@@ -57,8 +80,131 @@ describe "KYAML::Doc#rename" do
     error.operation.should eq(KYAML::MutationOperation::Rename)
     error.path.should eq(["meta", "name"])
     error.new_key.should eq("alias")
-    doc.to_kyaml.should eq(before)
+    rename_snapshot(doc).should eq(before)
 
     doc.rename({"meta", "name"}, "title").should be_true
+  end
+end
+
+describe "KYAML::Doc#rename validation and failure atomicity" do
+  it "rejects an empty path before checking the root or whether the document can be edited" do
+    doc = KYAML::Doc.new(KYAML.parse("[]"), [KYAML::Comment.new(" note", 4, 2)])
+    before = rename_snapshot(doc)
+
+    error = expect_raises(KYAML::InvalidPathError) do
+      doc.rename(Array(String).new, "title")
+    end
+
+    error.operation.should eq(KYAML::MutationOperation::Rename)
+    error.path.should be_empty
+    rename_snapshot(doc).should eq(before)
+  end
+
+  it "rejects a single value or a list at the root before checking whether the doc can be edited" do
+    [{"42", "scalar"}, {"[]", "sequence"}].each do |source, kind|
+      root = KYAML.parse(source)
+      docs = [
+        KYAML::Doc.new(root, [] of KYAML::Comment),
+        KYAML::Doc.new(root, [KYAML::Comment.new(" note", 4, 2)]),
+      ]
+
+      docs.each do |doc|
+        before = rename_snapshot(doc)
+
+        error = expect_raises(KYAML::ExpectedMappingError) do
+          doc.rename(["name"], "title")
+        end
+
+        error.operation.should eq(KYAML::MutationOperation::Rename)
+        error.path.should eq(["name"])
+        error.segment_index.should be_nil
+        error.actual.downcase.should contain(kind)
+        rename_snapshot(doc).should eq(before)
+      end
+    end
+  end
+
+  it "rejects a non-editable mapping edited before looking up the key or accepting a same-key no-op" do
+    doc = KYAML::Doc.new(
+      KYAML.parse("{name: web}"),
+      [KYAML::Comment.new(" note", 4, 2)]
+    )
+
+    [doc, doc.clone].each do |candidate|
+      [["name"], ["missing", "name"]].each do |path|
+        before = rename_snapshot(candidate)
+
+        error = expect_raises(KYAML::UnsupportedDocError) do
+          candidate.rename(path, "name")
+        end
+
+        error.operation.should eq(KYAML::MutationOperation::Rename)
+        error.path.should eq(path)
+        error.reason.should eq(KYAML::UnsupportedDocReason::MissingCommentSource)
+        error.source_line.should eq(4)
+        error.source_column.should eq(2)
+        rename_snapshot(candidate).should eq(before)
+      end
+    end
+  end
+
+  it "reports the first missing intermediate key on the mutation path" do
+    doc = KYAML.parse_doc("meta: {title: web} # keep\ntail: 2\n")
+    before = rename_snapshot(doc)
+    path = ["meta", "labels", "name"]
+
+    error = expect_raises(KYAML::MissingPathError) do
+      doc.rename(path, "title")
+    end
+    path.clear
+
+    error.operation.should eq(KYAML::MutationOperation::Rename)
+    error.path.should eq(["meta", "labels", "name"])
+    error.segment_index.should eq(1)
+    error.key.should eq("labels")
+    rename_snapshot(doc).should eq(before)
+  end
+
+  it "reports the location of the sequence or scalar that blocks path traversal" do
+    doc = KYAML.parse_doc("name: web # keep\nspec: {ports: [80]}\n")
+    before = rename_snapshot(doc)
+
+    cases = [
+      {["name", "child"], 0, "scalar"},
+      {["spec", "ports", "0"], 1, "sequence"},
+    ]
+
+    cases.each do |path, index, kind|
+      error = expect_raises(KYAML::ExpectedMappingError) do
+        doc.rename(path, "title")
+      end
+
+      error.operation.should eq(KYAML::MutationOperation::Rename)
+      error.path.should eq(path)
+      error.segment_index.should eq(index)
+      error.actual.downcase.should contain(kind)
+      rename_snapshot(doc).should eq(before)
+    end
+  end
+
+  it "copies the entire path before lookup traversal and propagates read errors" do
+    doc = KYAML.parse_doc("name: web # keep\ntail: 2\n")
+    before = rename_snapshot(doc)
+    failure = ArgumentError.new("path read failed")
+
+    raised = expect_raises(ArgumentError) do
+      doc.rename(FailingRenamePath.new(failure), "title")
+    end
+
+    raised.should be(failure)
+    rename_snapshot(doc).should eq(before)
+
+    copy = doc.clone
+    copy.rename(["name"], "label").should be_true
+    rename_snapshot(doc).should eq(before)
+
+    doc.rename(["name"], "title").should be_true
+    copy.root.as_h.keys.should eq(["label", "tail"])
+    doc.root.as_h.keys.should eq(["title", "tail"])
   end
 end
