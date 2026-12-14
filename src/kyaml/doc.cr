@@ -137,6 +137,59 @@ module KYAML
       KYAML.emit_doc(self)
     end
 
+    # Copy and validate **path** for mutation **op**, returning both the copied keys and their existing parent mapping.
+    #
+    # Raise before inspecting the destination entry if the path is empty, the doc is non-editable, or traversal fails.
+    private def mutation_target(op : MutationOperation, path : Indexable(String)) : Tuple(Array(String), Owned::Mapping)
+      keys = Array(String).new(path.size) { |idx| path[idx] }
+      raise InvalidPathError.new(op, keys) if keys.empty?
+
+      {keys, mutation_parent(op, keys)}
+    end
+
+    # Return the existing mapping that would contain the last key in **keys**.
+    # Validate the root before checking editability, labeling the mutation **op** in any raised errors.
+    private def mutation_parent(op : MutationOperation, keys : Array(String)) : Owned::Mapping
+      parent = case state = @state
+               in LegacyState
+                 raw = state.root.raw
+                 unless raw.is_a?(Hash)
+                   actual = raw.is_a?(Array) ? "sequence" : "scalar (#{raw.class})"
+                   raise ExpectedMappingError.new(op, keys, nil, actual)
+                 end
+
+                 raise UnsupportedDocError.new(
+                   op,
+                   keys,
+                   state.reason,
+                   source_line: state.source_line,
+                   source_column: state.source_column,
+                 )
+               in Owned::Tree
+                 require_mapping(state.root, op, keys, nil)
+               end
+      (keys.size - 1).times do |idx|
+        key = keys[idx]
+        entry = parent[key]? || raise MissingPathError.new(op, keys, idx, key)
+        parent = require_mapping(entry.value, op, keys, idx)
+      end
+      parent
+    end
+
+    # Check and return **node** if it is a mapping.  Otherwise raise.
+    # Mutation **op**, path **keys**, and path position **index** are used for error diagnostics.
+    private def require_mapping(
+      node : Owned::Node,
+      op : MutationOperation,
+      keys : Array(String),
+      index : Int32?,
+    ) : Owned::Mapping
+      return node if node.is_a?(Owned::Mapping)
+
+      actual = node.is_a?(Owned::Scalar) ? "scalar (#{node.raw.class})" : "sequence"
+      raise ExpectedMappingError.new(op, keys, index, actual)
+    end
+
     # Shallow-copy the source doc. Keep shallow copying private to avoid allowing mutable state sharing.
     #
     # Use `#clone` instead.
