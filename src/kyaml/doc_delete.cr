@@ -7,7 +7,7 @@ module KYAML
     # Path segments are literal, case-sensitive mapping key strings. Empty strings and path-like dots and slashes are valid key content.
     #
     # Return true when an existing entry is removed. Deletion also includes its value subtree, and all comments owned by the entry. All surviving entries remain in relative order and keep their comments.
-    # Return false when the deletion path is valid but the final target key is missing and the deletion is a no-op.
+    # Return false and no-op when the deletion path is valid but the final target key is missing so there's nothing to actually delete.
     #
     # Raise `InvalidPathError` for an empty path or `MissingPathError` for a missing intermediate key.
     # Raise `ExpectedMappingError` for a non-mapping root or intermediate value.

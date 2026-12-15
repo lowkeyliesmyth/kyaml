@@ -180,3 +180,81 @@ describe "KYAML::Doc#delete validation and failure atomicity" do
     doc.root.as_h.keys.should eq(["name"])
   end
 end
+
+describe "KYAML::Doc#delete literal keys and ordering" do
+  it "deletes an empty key without treating it like an empty path" do
+    doc = KYAML.parse_doc(%({"": 1, keep: 2}))
+
+    doc.delete([""]).should be_true
+    doc.root.should eq(KYAML.parse("{keep: 2}"))
+
+    before = mutation_snapshot(doc)
+
+    doc.delete([""]).should be_false
+    mutation_snapshot(doc).should eq(before)
+  end
+
+  it "matches filesystem-looking keys literally and with case sensitivity" do
+    doc = KYAML.parse_doc(<<-YAML)
+      {
+        "a.b": {"../config": 1, "../Config": 2, "./config": 3},
+        a: {b: {"../config": 4}},
+      }
+      YAML
+
+    doc.delete({"a.b", "../config"}).should be_true
+
+    doc.root["a.b"].as_h.keys.should eq(["../Config", "./config"])
+    doc.root["a"]["b"]["../config"].as_i.should eq(4)
+    KYAML.parse(doc.to_kyaml).should eq(doc.root)
+  end
+
+  it "preserves the order of remaining entries after each deletion" do
+    doc = KYAML::Doc.new(
+      KYAML.parse("{a: 1, b: 2, c: 3, d: 4}"),
+      [] of KYAML::Comment
+    )
+
+    steps = [
+      {"a", ["b", "c", "d"], [2, 3, 4]},
+      {"c", ["b", "d"], [2, 4]},
+      {"d", ["b"], [2]},
+      {"b", Array(String).new, Array(Int32).new},
+    ]
+
+    steps.each do |key, keys, values|
+      doc.delete([key]).should be_true
+
+      doc.root.as_h.keys.should eq(keys)
+      emitted = KYAML.parse(doc.to_kyaml).as_h
+      emitted.keys.should eq(keys)
+      emitted.values.map(&.as_i).should eq(values)
+    end
+  end
+
+  it "returns false for a missing key but raises if an intermediate parent is missing" do
+    doc = KYAML.parse_doc("{meta: {name: web, tier: api}, tail: 2}")
+    path = {"meta", "name"}
+
+    doc.delete(path).should be_true
+    doc.root["meta"].as_h.keys.should eq(["tier"])
+
+    before = mutation_snapshot(doc)
+
+    doc.delete(path).should be_false
+    mutation_snapshot(doc).should eq(before)
+
+    doc.delete(["meta"]).should be_true
+    before = mutation_snapshot(doc)
+
+    error = expect_raises(KYAML::MissingPathError) do
+      doc.delete(path)
+    end
+
+    error.operation.should eq(KYAML::MutationOperation::Delete)
+    error.path.should eq(["meta", "name"])
+    error.segment_index.should eq(0)
+    error.key.should eq("meta")
+    mutation_snapshot(doc).should eq(before)
+  end
+end
