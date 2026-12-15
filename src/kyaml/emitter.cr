@@ -86,10 +86,9 @@ module KYAML
       @io << ']'
     end
 
-    # Cuddle a nonempty **array** when every immediate element is a mapping or sequence. Mixed collection kinds and empty child collections are eligible or cuddling.
+    # Cuddle a nonempty **array** when every item in the sequence is a mapping or another sequence. Mixed collection kinds and empty child collections are eligible for cuddling.
     #
-    # Legacy docs  retain original rules that check if a nonempty **array**'s elements from the **source** node can be cuddled together on the same line.
-    # Cuddling is rejected if a subtree in **source** is marked as containing comments.
+    # Legacy docs use **source** to  check the original comment placement for cuddle-ability.
     private def cuddleable?(array : Array(KYAML::Any), source : YAML::Nodes::Node? = nil) : Bool
       return legacy_cuddleable?(array, source) if @legacy
 
@@ -101,7 +100,7 @@ module KYAML
 
     # Preserve the original 0.3.2 cuddling rules for uneditable docs.
     #
-    # Require nonempty collections of the same kind and reject comments anywhere in the source tree.
+    # Require nonempty collections of the same kind. A comment anywhere in the source subtree prevents cuddling.
     private def legacy_cuddleable?(array : Array(KYAML::Any), source : YAML::Nodes::Node? = nil) : Bool
       # A sequence whose source subtree has any comment cannot be collapsed
       return false if source && @comments.commented.includes?(source)

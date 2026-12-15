@@ -97,6 +97,18 @@ doc["tags"][0].as_s # => "web"
 #   ],
 # }
 ```
+### Collection Bracket Cuddling
+KYAML vertically compresses or *cuddles* collection brackets together where possible, like `[{` and `}, [`. Brackets are only cuddled when every item in the sequence is a mapping or another sequence, and comments on the items or at the end of the sequence prevent cuddling.
+
+For example, `KYAML.emit(KYAML.parse("[{a: 1}, [2]]"))` emits:
+
+```yaml
+[{
+  a: 1,
+}, [
+  2,
+]]
+``` 
 
 ### Type-safe serialization
 

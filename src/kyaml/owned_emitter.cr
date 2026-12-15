@@ -101,10 +101,10 @@ module KYAML
       end
     end
 
-    # Cuddle a nonempty **sequence** when every immediate element is a collection without direct comments.
+    # Cuddle a nonempty **sequence** when every item in the sequence is a mapping or another sequence.
     #
-    # Empty child collections and mixed collection kinds are eligible for cuddling.
-    # Sequence-tail comments prevent cuddling.
+    # A leading or trailing comment on any immediate element, or a tail comment on the sequence, prevents cuddling.
+    # Comments inside child collections only affect their own layout.
     private def cuddleable?(sequence : Owned::Sequence) : Bool
       return false unless sequence.tail.empty?
 
