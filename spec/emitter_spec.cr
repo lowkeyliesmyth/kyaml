@@ -263,7 +263,7 @@ describe "KYAML::Emitter" do
       ]
       KYAML.emit(seq).should eq(kyaml)
     end
-    it "keeps a map and a list uncuddled when they share a list" do
+    it "cuddles up a map and a list in the same sequence" do
       kyaml = <<-KYAML
         [{
           a: 1,

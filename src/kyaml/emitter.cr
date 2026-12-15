@@ -86,7 +86,7 @@ module KYAML
       @io << ']'
     end
 
-    # Cuddle a nonempty **array** when every immediate element is a mapping or sequence.
+    # Cuddle a nonempty **array** when every immediate element is a mapping or sequence. Mixed collection kinds and empty child collections are eligible or cuddling.
     #
     # Legacy docs  retain original rules that check if a nonempty **array**'s elements from the **source** node can be cuddled together on the same line.
     # Cuddling is rejected if a subtree in **source** is marked as containing comments.

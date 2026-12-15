@@ -1,5 +1,14 @@
 require "./spec_helper"
 
+private struct CuddlingFixture
+  include KYAML::Serializable
+
+  getter items : Array(KYAML::Any)
+
+  def initialize(@items)
+  end
+end
+
 describe "whole-sequence cuddling" do
   cases = [
     {
@@ -61,6 +70,36 @@ describe "whole-sequence cuddling" do
 
       KYAML.parse(expected).should eq(doc.root)
       KYAML.parse_doc(doc.to_kyaml).to_kyaml.should eq(doc.to_kyaml)
+    end
+
+    it "builds #{name} as a root sequence" do
+      items = KYAML.parse(input).as_a
+
+      2.times do
+        output = KYAML.build do |builder|
+          builder.sequence do
+            items.each { |item| builder.scalar(item) }
+          end
+        end
+
+        output.should eq(expected)
+        KYAML.parse(output).as_a.should eq(items)
+      end
+    end
+
+    it "serializes #{name} inside a mapping field" do
+      fixture = CuddlingFixture.new(KYAML.parse(input).as_a)
+      # adjust indentation to account for the surrounding mapping
+      nested = expected.gsub("\n", "\n  ")
+      mapping = "{\n  items: #{nested},\n}"
+
+      output = fixture.to_kyaml
+      output.should eq(mapping)
+      fixture.to_kyaml.should eq(mapping)
+
+      reparsed = CuddlingFixture.from_kyaml(output)
+      reparsed.items.should eq(fixture.items)
+      reparsed.to_kyaml.should eq(mapping)
     end
   end
 end
