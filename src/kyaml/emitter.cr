@@ -10,10 +10,17 @@ require "yaml"
 module KYAML
   # Render bare KYAML text values without full document header framing.
   class Emitter
-    # Create an emitter that writes to **io**.
-    #
-    # The **comments** lookup is for internal legacy doc emission.
-    def initialize(@io : IO, @comments : ClassifiedComments = ClassifiedComments.new)
+    # Create an emitter that writes canonical KYAML to **io**.
+    def initialize(@io : IO)
+      @comments = ClassifiedComments.new
+      @legacy = false
+      @indent = 0
+    end
+
+    # Create an emitter that preserves legacy doc formatting using **comments** and writes to **io**.
+    # :nodoc:
+    def initialize(@io : IO, @comments : ClassifiedComments)
+      @legacy = true
       @indent = 0
     end
 
@@ -79,10 +86,22 @@ module KYAML
       @io << ']'
     end
 
-    # Check if a nonempty **array**'s elements from the **source**node can be cuddled together on the same line.
+    # Cuddle a nonempty **array** when every item in the sequence is a mapping or another sequence. Mixed collection kinds and empty child collections are eligible for cuddling.
     #
-    # Cuddling is rejected if a subtree in **source** is marked as containing comments.
+    # Legacy docs use **source** to  check the original comment placement for cuddle-ability.
     private def cuddleable?(array : Array(KYAML::Any), source : YAML::Nodes::Node? = nil) : Bool
+      return legacy_cuddleable?(array, source) if @legacy
+
+      array.all? do |elem|
+        raw = elem.raw
+        raw.is_a?(Hash) || raw.is_a?(Array)
+      end
+    end
+
+    # Preserve the original 0.3.2 cuddling rules for uneditable docs.
+    #
+    # Require nonempty collections of the same kind. A comment anywhere in the source subtree prevents cuddling.
+    private def legacy_cuddleable?(array : Array(KYAML::Any), source : YAML::Nodes::Node? = nil) : Bool
       # A sequence whose source subtree has any comment cannot be collapsed
       return false if source && @comments.commented.includes?(source)
 
@@ -90,12 +109,14 @@ module KYAML
       case first
       when Hash(String, KYAML::Any)
         return false if first.empty?
+
         array.all? do |elem|
           raw = elem.raw
           raw.is_a?(Hash(String, KYAML::Any)) && !raw.empty?
         end
       when Array(KYAML::Any)
         return false if first.empty?
+
         array.all? do |elem|
           raw = elem.raw
           raw.is_a?(Array(KYAML::Any)) && !raw.empty?

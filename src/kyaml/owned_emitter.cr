@@ -101,35 +101,17 @@ module KYAML
       end
     end
 
-    # Can **sequence** be rendered inline as cuddled elements or not.
+    # Cuddle a nonempty **sequence** when every item in the sequence is a mapping or another sequence.
     #
-    # The outer sequence's tail comments and comments attached directly to its elements prevent cuddling. A mapping with only tail comments does not render as `{}`.
+    # A leading or trailing comment on any immediate element, or a tail comment on the sequence, prevents cuddling.
+    # Comments inside child collections only affect their own layout.
     private def cuddleable?(sequence : Owned::Sequence) : Bool
       return false unless sequence.tail.empty?
-      has_comments = sequence.elements.any? { |elem| !elem.leading.empty? || !elem.trailing.empty? }
-      return false if has_comments
 
-      case first = sequence.elements.first.value
-      when Owned::Mapping
-        return false if renders_empty?(first)
-        sequence.elements.all? do |elem|
-          value = elem.value
-          value.is_a?(Owned::Mapping) && !renders_empty?(value)
-        end
-      when Owned::Sequence
-        return false if first.elements.empty?
-        sequence.elements.all? do |elem|
-          value = elem.value
-          value.is_a?(Owned::Sequence) && !value.elements.empty?
-        end
-      else
-        false
+      sequence.elements.all? do |elem|
+        elem.leading.empty? && elem.trailing.empty? &&
+          (elem.value.is_a?(Owned::Mapping) || elem.value.is_a?(Owned::Sequence))
       end
-    end
-
-    # Return true when **mapping** renders empty as `{}`.
-    private def renders_empty?(mapping : Owned::Mapping) : Bool
-      mapping.entries.empty? && mapping.tail.empty?
     end
 
     # Emit the accumulated count of indents to IO.

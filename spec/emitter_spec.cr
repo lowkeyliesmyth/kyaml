@@ -263,16 +263,13 @@ describe "KYAML::Emitter" do
       ]
       KYAML.emit(seq).should eq(kyaml)
     end
-    it "keeps a map and a list uncuddled when they share a list" do
+    it "cuddles up a map and a list in the same sequence" do
       kyaml = <<-KYAML
-        [
-          {
-            a: 1,
-          },
-          [
-            2,
-          ],
-        ]
+        [{
+          a: 1,
+        }, [
+          2,
+        ]]
         KYAML
 
       seq = [
@@ -298,16 +295,16 @@ describe "KYAML::Emitter" do
       KYAML.emit(seq).should eq(kyaml)
     end
 
-    it "keeps a map and an empty map uncuddled" do
+    it "cuddles up a nonempty map and an empty map" do
       kyaml = <<-KYAML
-        [
-          {
-            a: 1,
-          },
-          {},
-        ]
+        [{
+          a: 1,
+        }, {}]
         KYAML
-      seq = [KYAML::Any.new({"a" => KYAML::Any.new(1)}), KYAML::Any.new({} of String => KYAML::Any)]
+      seq = [
+        KYAML::Any.new({"a" => KYAML::Any.new(1)}),
+        KYAML::Any.new({} of String => KYAML::Any),
+      ]
       KYAML.emit(seq).should eq(kyaml)
     end
 
