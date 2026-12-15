@@ -13,7 +13,7 @@ module KYAML
     # Raise `ExpectedMappingError` for a non-mapping root or intermediate value.
     # Raise `UnsupportedDocError` when the doc is uneditable for some reason.
     #
-    # Failed ops are no-nops. Callers must serialize mutations and emission against the same doc.
+    # Failed ops are no-ops on the underlying doc. Callers must serialize mutations and emission against the same doc.
     #
     # ```
     # doc = KYAML.parse_doc("{metadata: {name: web}}")
