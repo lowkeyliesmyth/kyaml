@@ -152,7 +152,7 @@ Polymorphic types use `use_kyaml_discriminator`.
 
 Go take a look at the specs for more usage examples.
 
-### Docs and comments
+### Docs and comment processing
 You know what's actually pretty nice about YAML? Comments, baby.
 
 We got 'em, we track 'em, we keep 'em, but we might move them around a bit. `parse_doc` and `emit_doc` retain comment content and references across a round-trip, even if their layout changes to fit KYAML cuddling and structure.
@@ -177,6 +177,46 @@ puts KYAML.emit_doc(doc) # both comments are preserved in output. pinky-swear.
 ```
 
 That being said, there are a few exceptions. A doc with duplicate keys, YAML merges, anchors, aliases, or an unsupported comment placement will omit them from output. For example, a comment inside an empty sequence can trigger fallback and will not be emitted in the output.
+
+### Editing docs with comments
+So let's say you want to do more than just convert a YAML file to KYAML. We've got some managed mutation operations that make sure comments move with their owners. For example here we rename a ConfigMap key, change its value, and remove a temporary setting.
+
+```crystal
+require "kyaml"
+
+doc = KYAML.parse_doc(<<-YAML)
+  # web settings
+  ---
+  kind: ConfigMap
+  data:
+    old.host: internal # service address
+    debug: "false" # temporary
+  YAML
+
+doc.rename({"data", "old.host"}, "api.host") # => true
+doc.set({"data", "api.host"}, "web")         # => true
+doc.delete({"data", "debug"})                # => true
+doc.delete({"data", "debug"})                # => false
+
+output = KYAML.emit_doc(doc)
+puts output
+
+reparsed = KYAML.parse_doc(output)
+reparsed.root["data"]["api.host"].as_s # => "web"
+```
+
+And the final result:
+
+```yaml
+# web settings
+---
+{
+  kind: "ConfigMap",
+  data: {
+    api.host: "web", # service address
+  },
+}
+```
 
 ### Imperative builder
 

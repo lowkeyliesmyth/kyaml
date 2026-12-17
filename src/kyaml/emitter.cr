@@ -19,15 +19,19 @@ module KYAML
 
     # Create an emitter that preserves legacy doc formatting using **comments** and writes to **io**.
     # :nodoc:
-    def initialize(@io : IO, @comments : ClassifiedComments)
+    protected def initialize(@io : IO, @comments : ClassifiedComments)
       @legacy = true
       @indent = 0
     end
 
     # Write **value** as bare KYAML compliant text without a document header.
-    #
-    # The optional **source** node is for internal legacy comment lookup.
-    def emit(value : KYAML::Any::Type, source : YAML::Nodes::Node? = nil) : Nil
+    def emit(value : KYAML::Any::Type) : Nil
+      emit(value, nil)
+    end
+
+    # Use **source** node for internal legacy comment lookup when rendering **value** as bare KYAML compliant text without a document header.
+    # :nodoc:
+    protected def emit(value : KYAML::Any::Type, source : YAML::Nodes::Node?) : Nil
       case value
       in Nil                      then Scalar.write(@io, value, @indent)
       in Bool                     then Scalar.write(@io, value, @indent)

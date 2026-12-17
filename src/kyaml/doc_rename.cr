@@ -14,7 +14,7 @@ module KYAML
     #
     # Raise `InvalidPathError` for an empty path or `MissingPathError` for a missing source or intermediate key.
     # Raise `ExpectedMappingError` for a non-mapping root or intermediate value.
-    # Raise `UnsupportedDocError` when the doc is uneditable for some reason.
+    # Raise `UnsupportedDocError` for a non-editable document even when the edit would otherwise return `false`.
     # Raise `RenameConflictError` when another collection entry already contains the **new_key** string and renaming would create a duplicate key.
     #
     # ```

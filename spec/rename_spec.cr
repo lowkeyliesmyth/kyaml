@@ -1,24 +1,6 @@
 require "./spec_helper"
 require "./mutation_helpers_spec"
 
-# Represents a caller-supplied path whose second segment can't be retrieved.
-private class FailingMutationPath
-  include Indexable(String)
-
-  def initialize(@failure : Exception)
-  end
-
-  def size : Int32
-    2
-  end
-
-  def unsafe_fetch(index : Int) : String
-    return "missing" if index == 0
-
-    raise @failure
-  end
-end
-
 describe "KYAML::Doc#rename" do
   it "renames a key in place while leaving a clone unchanged" do
     doc = KYAML::Doc.new(
