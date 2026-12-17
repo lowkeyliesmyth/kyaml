@@ -6,7 +6,7 @@ legacy_tag_formats = ["$version"]
 # Keep the bare 0.2.0 tag, but use the v-prefixed tags for releases that have both.
 ignored_tag_formats = ["0.3.0", "0.3.1", "0.3.2"]
 version_scheme = "semver"
-version = "0.4.0"
+version = "0.5.0"
 update_changelog_on_bump = true
 major_version_zero = true
 breaking_change_exclamation_in_title = true

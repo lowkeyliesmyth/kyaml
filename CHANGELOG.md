@@ -1,3 +1,21 @@
+## v0.5.0 (2026-12-17)
+
+### Feat
+
+- **emitter**: cuddle mixed and empty collections in a sequence (#18)
+- **doc**: add atomic mapping entry deletion (#17)
+- **doc**: add atomic mapping key renaming (#16)
+- **doc**: add atomic updates to mappings with Doc#set (#15)
+- **importer**: preserve comment ownership on import through dupe keys, yaml merges, and aliases  (#14)
+
+### Tests
+
+- **doc**: verify mutation op roundtrip consistency and failure atomicity (#19)
+
+### CI
+
+- **release**: fix changelog generation with misrecognized old-scheme bare-version tags
+
 ## v0.4.0 (2026-12-04)
 
 ### Feat
