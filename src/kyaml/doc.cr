@@ -7,9 +7,14 @@ require "./owned"
 require "./source_clone"
 
 module KYAML
-  # Own a KYAML document's values, comments, and any retained source YAML metadata.
+  # A KYAML doc that owns its values and comments.
   #
-  # Use `#root` and `#comments` to read detached snapshots of just that data, or `#clone` for a full independent copy of the document.
+  # Assignment shares the same document. Equality and hashing use object identity. Use `#clone` for an independent copy.
+  #
+  # `#root` and `#comments` return detached isolated snapshots. Snapshots are not linked so changing a snapshot does not change the original doc, and later edits do not update earlier snapshots.
+  #
+  # Edit mapping entries with `#set`, `#rename`, and `#delete`. Edits must be serialized and must not run concurrently with emission.
+
   class Doc
     # Store the root value, comments, source nodes, and diagnostic info for a non-editable document.
     # :nodoc:
@@ -110,9 +115,9 @@ module KYAML
       end
     end
 
-    # Return a detached snapshot of comments stored in emission order.
+    # Return an independent array of comments.
     #
-    # Legacy docs store comments in their original captured/provided order.
+    # Comments in editable docs are listed in output order. Non-editable documents list all comments in source or caller-supplied order, and will include comments omitted from output.
     def comments : Array(KYAML::Comment)
       case state = @state
       when Owned::Tree

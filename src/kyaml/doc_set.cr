@@ -11,7 +11,11 @@ module KYAML
     # Return true when a new entry is successfully appended or when an existing value is updated. Replacement preserves the entry's position and comments and discards the old value subtree and its comments.
     # Return false when the normalized value is deeply equal. Mapping equality ignores entry order.
     #
-    # Raise on an empty path, missing intermediate key, or if the path's parent isn't a mapping.
+    # Raise `InvalidPathError` for an empty **path**, `MissingPathError` for a missing parent, or `ExpectedMappingError` if the root or a parent is not a mapping.
+    # Raise `UnsupportedDocError` for a non-editable doc, before looking up keys or checking **value**.
+    # Raise `InvalidMutationValueError` if **value** can't be normalized or emitted. E.g. because it contains a cycle or a non-finite float.
+    # Unsupported Crystal value types fail at compile time.
+
     #
     # Failed operations leave the doc unchanged. Callers must serialize mutations and emission on the same doc.
     #

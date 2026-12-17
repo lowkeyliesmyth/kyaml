@@ -6,12 +6,12 @@ module KYAML
     #
     # Path segments are literal, case-sensitive mapping key strings. Empty strings and path-like dots and slashes are valid key content.
     #
-    # Return true when an existing entry is removed. Deletion also includes its value subtree, and all comments owned by the entry. All surviving entries remain in relative order and keep their comments.
-    # Return false and no-op when the deletion path is valid but the final target key is missing so there's nothing to actually delete.
+    # Return `true` when an existing entry is removed. Deletion also includes its value subtree, and all comments owned by the entry. All surviving entries remain in relative order and keep their comments.
+    # Return `false` and no-op when the deletion path is valid but the final target key is missing so there's nothing to actually delete.
     #
     # Raise `InvalidPathError` for an empty path or `MissingPathError` for a missing intermediate key.
     # Raise `ExpectedMappingError` for a non-mapping root or intermediate value.
-    # Raise `UnsupportedDocError` when the doc is uneditable for some reason.
+    # Raise `UnsupportedDocError` for a non-editable document even when the edit would otherwise return `false`.
     #
     # Failed ops are no-ops on the underlying doc. Callers must serialize mutations and emission against the same doc.
     #

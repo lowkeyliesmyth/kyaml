@@ -20,9 +20,9 @@ module KYAML
     raise KYAML::ParseError.new(ex)
   end
 
-  # Yield each doc from **input** in order without retaining comments. **strict** uses the rules as `KYAML.parse`.
+  # Yield values from **input** in order without comments.
   #
-  # Each doc is in the stream is validated before being yielded, raising on any YAML syntax errors before yyield.
+  # Validate each doc in the stream before yielding it, using the same **strict** rules as `KYAML.parse`.
   def self.parse_all(input : String | IO, *, strict : Bool = false, & : KYAML::Any ->) : Nil
     YAML::Nodes.parse_all(input).each do |doc|
       node = doc.nodes.first? || empty_scalar
@@ -40,9 +40,10 @@ module KYAML
     docs
   end
 
-  # Parse one doc from **input** and retain its comments. **strict** uses the rules as `KYAML.parse`.
+  # Parse one doc from **input** and retain its comments, using the same **strict** rules as `KYAML.parse
   #
   # The root and comments are isolated snapshots accessible through `KYAML::Doc#root` and `KYAML::Doc#comments`.
+  # If KYAML can't assign every comment to an unambiguous owner part of the parsed doc, the doc is uneditable. You can still read and emit the doc but it can't be mutated.
   def self.parse_doc(input : String | IO, *, strict : Bool = false) : KYAML::Doc
     text = input.is_a?(IO) ? input.gets_to_end : input
     yaml_doc = YAML::Nodes.parse(text)
@@ -54,9 +55,10 @@ module KYAML
     raise KYAML::ParseError.new(ex)
   end
 
-  # Yield each doc from **input** with its comments and in order. **strict** uses the rules as `KYAML.parse`.
+  # Yield docs from **input** in order with their comments.
   #
-  # Each doc is in the stream is validated before being yielded, raising on any YAML syntax errors before yield.
+  # Validate each doc before yielding it, using the same **strict** rules as `KYAML.parse`.
+  # Each doc is in the stream is validated before being yielded, and can be editable or non-editable independently of the others. Any YAML syntax errors are raised before yield.
   def self.parse_all_docs(input : String | IO, *, strict : Bool = false, & : KYAML::Doc ->) : Nil
     text = input.is_a?(IO) ? input.gets_to_end : input
     comments = KYAML::CommentScanner.scan(text)
