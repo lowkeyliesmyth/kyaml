@@ -25,7 +25,11 @@ module KYAML
     protected getter tree : Owned::Tree
     @rejection : Rejection?
 
-    # Store separate copies of **root** and a list of **comments** with no source info attached. Because these comments have no source info, so any entries here means a doc uneditable and these entries are omitted from emission output.
+    # Copy **root** and **comments**.
+    #
+    # A nonempty comment list makes the doc uneditable because the constructor has no source information to establish ownership.
+    # `#comments` returns the supplied comments in their original order. Emission omits them.
+
     def initialize(root : KYAML::Any, comments : Array(KYAML::Comment))
       @tree = Owned::Tree.from_any(root)
 

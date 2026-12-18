@@ -203,7 +203,10 @@ module KYAML
     String.build { |io| emit(value, io) }
   end
 
-  # Write **doc** to **io** with a `---` header, comments with established owners, and a final closing newline.
+  # Write **doc** to **io** as KYAML with a `---` header and a final closing newline.
+  #
+  # Only comments with established owners are emitted.
+  # But omitted comments are still available through `Doc#comments`
   def self.emit_doc(doc : KYAML::Doc, io : IO) : Nil
     OwnedEmitter.new(io).emit_doc(doc.tree)
   end

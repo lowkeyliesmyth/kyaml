@@ -156,6 +156,7 @@ Go take a look at the specs for more usage examples.
 You know what's actually pretty nice about YAML? Comments, baby.
 
 We got 'em, we track 'em, we keep 'em, but we might move them around a bit. `parse_doc` and `emit_doc` retain comment content and references across a round-trip, even if their layout changes to fit KYAML cuddling and structure.
+But rest assured, KYAML keeps supported comments with the parts of the doc they describe, even when it changes the layout.
 
 Use `KYAML.parse_doc` to read a `KYAML::Doc`. Use `KYAML.emit_doc(doc)` or `doc.to_kyaml` to write it out with supported comments preserved.
 
@@ -217,6 +218,8 @@ And the final result:
   },
 }
 ```
+
+If every comment can't be safely assigned to an owner part of the doc, you can still read and emit the doc but managed mutation edit operations will fail and the doc is classified as "uneditable". 
 
 ### Imperative builder
 

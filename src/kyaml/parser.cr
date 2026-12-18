@@ -42,8 +42,10 @@ module KYAML
 
   # Parse one doc from **input** and retain its comments, using the same **strict** rules as `KYAML.parse
   #
-  # The root and comments are isolated snapshots accessible through `KYAML::Doc#root` and `KYAML::Doc#comments`.
   # If KYAML can't assign every comment to an unambiguous owner part of the parsed doc, the doc is uneditable. You can still read and emit the doc but it can't be mutated.
+  #
+  # `Doc#root` and `Doc#comments` return independent snapshots.
+  # `Doc#comments` includes every comment, including those that are omitted from emission.
   def self.parse_doc(input : String | IO, *, strict : Bool = false) : KYAML::Doc
     text = input.is_a?(IO) ? input.gets_to_end : input
     yaml_doc = YAML::Nodes.parse(text)
