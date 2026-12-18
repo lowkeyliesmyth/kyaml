@@ -407,7 +407,7 @@ describe "importing parsed YAML documents" do
     doc.clone.to_kyaml.should eq(expected)
   end
 
-  it "keeps legacy behavior for duplicated keys and comment-only docs" do
+  it "retains discarded duplicate comments in snapshots and emits comment-only docs as null" do
     dupe = KYAML.parse_doc(<<-YAML)
       a: # why
        b: 1
@@ -578,7 +578,7 @@ describe "importing parsed YAML documents" do
     doc.to_kyaml.should contain("  # gap\n  outer:")
   end
 
-  it "fallback to legacy behavior when a child inside the removed merge operand owns a comment" do
+  it "retains a removed merge operand's child comment in the snapshot and omits it from output" do
     doc = KYAML.parse_doc(<<-YAML)
       <<:
         a: 1 # inside
