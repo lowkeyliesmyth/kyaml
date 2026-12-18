@@ -185,18 +185,49 @@ describe "storing and writing out 'owned' comments" do
     KYAML.parse_doc(output).comments.map(&.text).should eq([" first", " second"])
   end
 
-  it "keeps a trailing comment on an empty list and raises instead of dropping it when writing" do
+  it "writes empty sequence tails in order and keeps cloned tails independent" do
     tree = owned_comments_tree("[]")
     sequence = tree.root.as(KYAML::Owned::Sequence)
-    sequence.tail << KYAML::Comment.new(" tail", 1, 1)
+    comments = [
+      KYAML::Comment.new(" first", 2, 3),
+      KYAML::Comment.new(" second", 3, 3),
+    ]
+    sequence.tail.concat(comments)
     copy = tree.clone
 
-    tree.comments.map(&.text).should eq([" tail"])
-    copy.comments.should eq(tree.comments)
+    expected = <<-KYAML
+      ---
+      [
+        # first
+        # second
+      ]
+
+      KYAML
+
     copy.root.as(KYAML::Owned::Sequence).tail.should_not be(sequence.tail)
 
-    expect_raises(KYAML::EmitError, /sequence tail/) do
-      owned_comments_render(tree)
+    [tree, copy].each do |candidate|
+      2.times { owned_comments_render(candidate).should eq(expected) }
+      candidate.comments.should eq(comments)
     end
+
+    sequence.tail.clear
+    owned_comments_render(tree).should eq("---\n[]\n")
+    owned_comments_render(copy).should eq(expected)
+  end
+
+  it "keeps the parent cuddled when an empty child sequence has a tail" do
+    tree = owned_comments_tree("[[], {}]")
+    parent = tree.root.as(KYAML::Owned::Sequence)
+    child = parent.elements.first.value.as(KYAML::Owned::Sequence)
+    child.tail << KYAML::Comment.new(" inner", 2, 3)
+
+    owned_comments_render(tree).should eq(<<-KYAML)
+      ---
+      [[
+        # inner
+      ], {}]
+
+      KYAML
   end
 end
