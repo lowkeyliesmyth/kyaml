@@ -153,7 +153,7 @@ describe "importing comments through anchors and aliases" do
           x: 1,
         },
         result: {
-          x: 1, # removed
+          x: 1,
         },
       }
 

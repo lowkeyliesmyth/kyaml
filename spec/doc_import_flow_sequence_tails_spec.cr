@@ -86,7 +86,7 @@ describe "comments at the end of parsed flow lists" do
       KYAML::Comment.new(" gap", 1, 8),
       KYAML::Comment.new(" empty", 3, 5),
     ])
-    doc.to_kyaml.should_not contain("# gap")
+    doc.to_kyaml.should eq("---\n{\n  # gap\n  items: [],\n}\n")
     doc.clone.to_kyaml.should eq(doc.to_kyaml)
   end
 

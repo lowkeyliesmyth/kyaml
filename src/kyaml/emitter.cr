@@ -203,23 +203,9 @@ module KYAML
     String.build { |io| emit(value, io) }
   end
 
-  # Write **doc** to **io** with a `---` header, supported comments, and a final closing newline.
+  # Write **doc** to **io** with a `---` header, comments with established owners, and a final closing newline.
   def self.emit_doc(doc : KYAML::Doc, io : IO) : Nil
-    case state = doc.state
-    when Owned::Tree
-      OwnedEmitter.new(io).emit_doc(state)
-    when Doc::LegacyState
-      comments = Classifier.classify(state.yaml_doc, state.comments)
-      comments.header.each do |comment|
-        io << '#' << comment.text << '\n'
-      end
-      io << "---\n"
-      root_source = state.yaml_doc.try &.nodes.first?
-      Emitter.new(io, comments).emit(state.root.raw, root_source)
-      io << '\n'
-    else
-      raise ArgumentError.new("Unsupported document state")
-    end
+    OwnedEmitter.new(io).emit_doc(doc.tree)
   end
 
   # Write **doc** as a complete KYAML document.

@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./repeated_key_fixtures_spec"
 
 # Example case yaml inputs to be parsed by this kyaml shard are stored in spec/fixtures/compatibility/v0.3.x/x.input.yaml
 # Example case kyaml expected outputs are stored in spec/fixtures/compatibility/v0.3.x/x.output.kyaml
@@ -154,7 +155,7 @@ describe "KYAML 0.3.x compatibility" do
           KYAML::Comment.new(" winning dupe", 3, 13),
         ],
         emitted_comment_text: [
-          " discarded",
+          " winning dupe",
           " keep",
         ],
       },
@@ -171,7 +172,7 @@ describe "KYAML 0.3.x compatibility" do
           KYAML::Comment.new(" discarded subtree", 2, 3),
           KYAML::Comment.new(" winning subtree", 6, 3),
         ],
-        emitted_comment_text: [" discarded subtree"],
+        emitted_comment_text: [" winning subtree"],
       },
       {
         name:                 "colliding-scalar-keys",
@@ -186,7 +187,7 @@ describe "KYAML 0.3.x compatibility" do
           KYAML::Comment.new(" discarded", 1, 8),
           KYAML::Comment.new(" winning", 3, 11),
         ],
-        emitted_comment_text: [" discarded"],
+        emitted_comment_text: [" winning"],
       },
     ]
 
@@ -211,7 +212,7 @@ describe "KYAML 0.3.x compatibility" do
 
       it "writes the #{name} output consistently on every cycle" do
         input = File.read(File.join(fixture_dir, "#{name}.input.yaml"))
-        expected_output = File.read(File.join(fixture_dir, "#{name}.output.kyaml"))
+        expected_output = repeated_key_output(name)
         doc = KYAML.parse_doc(input)
 
         3.times do
@@ -235,7 +236,7 @@ describe "KYAML 0.3.x compatibility" do
 
       it "keeps the values, key order, comments, and output after writing and reading back #{name}" do
         input = File.read(File.join(fixture_dir, "#{name}.input.yaml"))
-        expected_output = File.read(File.join(fixture_dir, "#{name}.output.kyaml"))
+        expected_output = repeated_key_output(name)
         original = KYAML.parse_doc(input)
         reparsed = KYAML.parse_doc(KYAML.emit_doc(original))
 

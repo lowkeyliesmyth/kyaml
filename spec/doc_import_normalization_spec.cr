@@ -129,11 +129,10 @@ describe "importing comments on duplicate mapping keys" do
       target: new # winner
       YAML
 
-    # expected = "---\n{\n  target: \"new\",\n  keep: true, # other\n}\n"
     expected = <<-KYAML
       ---
       {
-        target: "new",
+        target: "new", # winner
         keep: true, # other
       }
 

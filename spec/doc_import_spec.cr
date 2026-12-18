@@ -622,8 +622,8 @@ describe "importing parsed YAML documents" do
   end
 end
 
-describe "parsed document fallback to legacy readonly behavior" do
-  it "stores all comments internally but doesn't emit any when an empty list contains comments" do
+describe "canonical emission of uneditable documents" do
+  it "stores the entry comment while omitting unsupported comments inside an empty sequence" do
     input = <<-YAML
       items: # supported
         [
@@ -637,10 +637,12 @@ describe "parsed document fallback to legacy readonly behavior" do
     expected = <<-KYAML
       ---
       {
+        # supported
         items: [],
       }
 
       KYAML
+
     comments = [
       KYAML::Comment.new(" supported", 1, 8),
       KYAML::Comment.new(" first unsupported", 3, 5),

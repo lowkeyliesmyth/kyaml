@@ -136,8 +136,8 @@ describe "whole-sequence cuddling" do
   end
 end
 
-describe "legacy sequence cuddling" do
-  it "preserves legacy formatting when a non-editable doc has no source nodes" do
+describe "sequence cuddling in uneditable docs" do
+  it "cuddles eligible collections in an uneditable doc" do
     doc = KYAML::Doc.new(
       KYAML.parse("[{}, []]"),
       [KYAML::Comment.new(" note", 1, 1)]
@@ -145,17 +145,14 @@ describe "legacy sequence cuddling" do
 
     expected = <<-KYAML
       ---
-      [
-        {},
-        [],
-      ]
+      [{}, []]
 
       KYAML
 
     doc.to_kyaml.should eq(expected)
   end
 
-  it "preserves legacy formatting for an uncommented sibling in a rejected doc" do
+  it "cuddles an eligible sibling when another sequence contains an unsupported comment" do
     doc = KYAML.parse_doc(<<-YAML)
       items: [{}, []]
       other: [
@@ -166,10 +163,7 @@ describe "legacy sequence cuddling" do
     expected = <<-KYAML
       ---
       {
-        items: [
-          {},
-          [],
-        ],
+        items: [{}, []],
         other: [],
       }
 
@@ -178,7 +172,7 @@ describe "legacy sequence cuddling" do
     doc.to_kyaml.should eq(expected)
   end
 
-  it "preserves recursive comment checks while cuddling eligible legacy siblings" do
+  it "cuddles sequences with comments inside their child mappings" do
     doc = KYAML.parse_doc(<<-YAML)
       items:
         - a: 1 # inside
@@ -192,14 +186,11 @@ describe "legacy sequence cuddling" do
     expected = <<-KYAML
       ---
       {
-        items: [
-          {
-            a: 1, # inside
-          },
-          {
-            b: 2,
-          },
-        ],
+        items: [{
+          a: 1, # inside
+        }, {
+          b: 2,
+        }],
         plain: [{
           a: 1,
         }, {

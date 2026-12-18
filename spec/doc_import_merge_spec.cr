@@ -57,7 +57,7 @@ describe "importing comments through inline YAML merges" do
       ---
       {
         a: {
-          y: 2, # lost
+          y: 2,
         },
       }
 
@@ -113,8 +113,9 @@ describe "importing comments through inline YAML merges" do
       expected = <<-KYAML
         ---
         {
+          # gap-removed
           outer: {
-            keep: 1, # inner-kept
+            keep: 1,
           },
         }
 

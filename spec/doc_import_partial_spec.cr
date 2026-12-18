@@ -31,6 +31,15 @@ describe "partial comment ownership during import" do
 
     doc.comments.map(&.text).should eq([" first", " second", " public"])
 
+    doc.to_kyaml.should eq(<<-KYAML)
+      ---
+      {
+        a: [],
+        b: [],
+        name: "web", # public
+      }
+
+      KYAML
     error = expect_raises(KYAML::UnsupportedDocError) do
       doc.delete(["name"])
     end
@@ -55,6 +64,15 @@ describe "partial comment ownership during import" do
     partial.tree.comments.should eq([KYAML::Comment.new(" winner", 5, 11)])
 
     doc = KYAML.parse_doc(text)
+
+    doc.to_kyaml.should eq(<<-KYAML)
+      ---
+      {
+        name: "web", # winner
+        items: [],
+      }
+
+      KYAML
 
     error = expect_raises(KYAML::UnsupportedDocError) do
       doc.delete(["name"])
@@ -83,5 +101,37 @@ describe "partial comment ownership during import" do
         text.lines
       )
     end
+  end
+
+  it "keeps a dash comment on the following mapping after an unsupported placement" do
+    doc = KYAML.parse_doc(<<-YAML)
+      bad: [
+        # lost
+      ]
+      items:
+        - a: 1
+        - # second
+          b: 2
+      YAML
+
+    doc.comments.map(&.text).should eq([" lost", " second"])
+
+    output = doc.to_kyaml
+
+    output.should_not contain("# lost")
+    output.should contain("    },\n    # second\n    {\n      b: 2,")
+    KYAML.parse_doc(output).to_kyaml.should eq(output)
+  end
+
+  it "does not move a comment on an implicit null to the next element" do
+    doc = KYAML.parse_doc(<<-YAML)
+      items:
+        - # blank
+        - value
+      YAML
+
+    doc.comments.should eq([KYAML::Comment.new(" blank", 2, 5)])
+    doc.to_kyaml.should_not contain("# blank")
+    doc.root["items"][0].raw.should be_nil
   end
 end

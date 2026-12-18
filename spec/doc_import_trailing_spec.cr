@@ -139,7 +139,7 @@ describe "comments on the same line as map entries" do
     KYAML.parse(expected).should eq(doc.root)
   end
 
-  it "fallback the entire doc to legacy when the later comment can't be placed" do
+  it "preserves the entry comment when a later comment can't be placed" do
     cases = [
       {
         <<-YAML,
@@ -168,7 +168,9 @@ describe "comments on the same line as map entries" do
 
       doc.comments.map(&.text).should eq(texts)
       doc.root.should eq(KYAML.parse(input))
-      doc.to_kyaml.should_not contain("# gap")
+
+      doc.to_kyaml.should contain("  # gap\n  outer: {")
+      doc.to_kyaml.should_not contain("##{texts.last}")
       doc.clone.comments.should eq(doc.comments)
       doc.clone.to_kyaml.should eq(doc.to_kyaml)
     end
