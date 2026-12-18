@@ -29,15 +29,13 @@ describe "stored document diagnostics" do
   ambiguous = KYAML::UnsupportedDocReason::AmbiguousCommentOwner
   misplaced = KYAML::UnsupportedDocReason::UnsupportedCommentPlacement
 
-  fixtures = File.join(__DIR__, "fixtures", "compatibility", "v0.3.x")
-
   [
     {"duplicate-commented-key", 1, 13},
     {"duplicate-commented-subtree", 2, 3},
     {"colliding-commented-scalar-keys", 1, 8},
   ].each do |name, line, column|
     it "retains the discarded owner's diagnostic and uneditable bytes for #{name}" do
-      source = File.read(File.join(fixtures, "#{name}.input.yaml"))
+      source = CompatibilityFixtures.input(name)
       expected = repeated_key_output(name)
 
       check_rejection(KYAML.parse_doc(source), ambiguous, line, column, expected)
@@ -160,7 +158,7 @@ describe "stored document diagnostics" do
 
   it "preserves rejection on a clone but lets a fresh parse edit the winning entry" do
     name = "duplicate-commented-key"
-    doc = KYAML.parse_doc(File.read(File.join(fixtures, "#{name}.input.yaml")))
+    doc = KYAML.parse_doc(CompatibilityFixtures.input(name))
     expected = repeated_key_output(name)
 
     original = [

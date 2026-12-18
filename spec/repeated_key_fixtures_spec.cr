@@ -1,37 +1,18 @@
-# Return canonical output for repeated-key fixtures while retaining the historical compatibility files.
-def repeated_key_output(name : String) : String
-  case name
-  when "duplicate-commented-key"
-    <<-KYAML
-      ---
-      {
-        target: "new", # winning dupe
-        keep: true, # keep
-      }
+module CompatibilityFixtures
+  DIR = File.join(__DIR__, "fixtures", "compatibility")
 
-      KYAML
-  when "duplicate-commented-subtree"
-    <<-KYAML
-      ---
-      {
-        # winning subtree
-        target: {
-          new: 2,
-        },
-        keep: true,
-      }
-
-      KYAML
-  when "colliding-commented-scalar-keys"
-    <<-KYAML
-      ---
-      {
-        "1": "new", # winning
-        keep: true,
-      }
-
-      KYAML
-  else
-    File.read(File.join(__DIR__, "fixtures", "compatibility", "v0.3.x", "#{name}.output.kyaml"))
+  # Read the original YAML for **name**, including invalid inputs.
+  def self.input(name : String) : String
+    File.read(File.join(DIR, "v0.3.x", "#{name}.input.yaml"))
   end
+
+  # Read the current expected bytes for **name** independently of the historical output.
+  def self.output(name : String) : String
+    File.read(File.join(DIR, "current", "#{name}.output.kyaml"))
+  end
+end
+
+# Use the same expected bytes for repeated-key diagnostics and compatibility checks.
+def repeated_key_output(name : String) : String
+  CompatibilityFixtures.output(name)
 end
