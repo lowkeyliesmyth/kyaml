@@ -119,7 +119,7 @@ describe "importing comments on duplicate mapping keys" do
     doc.to_kyaml.should eq(expected)
   end
 
-  it "keeps legacy bytes and source-order comments when a middle occurrence loses a subtree" do
+  it "preserves source-order comments and canonical output when a middle occurrence loses a subtree" do
     doc = KYAML.parse_doc(<<-YAML)
       target: old
       keep: true # other
@@ -129,11 +129,10 @@ describe "importing comments on duplicate mapping keys" do
       target: new # winner
       YAML
 
-    # expected = "---\n{\n  target: \"new\",\n  keep: true, # other\n}\n"
     expected = <<-KYAML
       ---
       {
-        target: "new",
+        target: "new", # winner
         keep: true, # other
       }
 

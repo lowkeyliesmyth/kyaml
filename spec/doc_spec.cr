@@ -18,7 +18,7 @@ describe KYAML::Doc do
       },
     },
     {
-      name:  "hand-generated legacy",
+      name:  "hand-generated with supplied comments",
       build: -> {
         KYAML::Doc.new(
           KYAML.parse(nested_items),
@@ -27,7 +27,7 @@ describe KYAML::Doc do
       },
     },
     {
-      name:  "parsed legacy",
+      name:  "parsed from block YAML",
       build: -> {
         KYAML.parse_doc(<<-YAML)
           items:
@@ -132,7 +132,7 @@ describe KYAML::Doc do
     entries[second].should eq("second")
   end
 
-  it "keeps legacy behavior when there are no source nodes" do
+  it "retains supplied comments in snapshots and omits them from output" do
     comments = [KYAML::Comment.new(" supplied", 4, 2)]
     doc = KYAML::Doc.new(KYAML.parse("foo: 1\n"), comments)
 

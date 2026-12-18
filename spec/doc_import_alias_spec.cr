@@ -140,7 +140,7 @@ describe "importing comments through anchors and aliases" do
     doc.to_kyaml.should eq(expected)
   end
 
-  it "preserves legacy behavior for a comment on a removed alias merge entry" do
+  it "retains a removed alias merge entry's comment in the snapshot and omits it from output" do
     doc = KYAML.parse_doc(<<-YAML)
       base: &b {x: 1}
       result:
@@ -153,7 +153,7 @@ describe "importing comments through anchors and aliases" do
           x: 1,
         },
         result: {
-          x: 1, # removed
+          x: 1,
         },
       }
 

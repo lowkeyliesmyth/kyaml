@@ -64,6 +64,7 @@ describe "comments inside parsed block maps" do
       YAML
 
     doc.comments.map(&.text).should eq([" gap", " outside"])
-    doc.to_kyaml.should_not contain("# gap")
+    doc.to_kyaml.should contain("  # gap\n  outer: {")
+    doc.to_kyaml.should_not contain("# outside")
   end
 end

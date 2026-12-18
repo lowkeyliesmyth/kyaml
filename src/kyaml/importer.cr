@@ -13,9 +13,10 @@ module KYAML
   module Importer
     extend self
 
-    # A parsed doc whose first ambiguous unowned comment prevents a fully owned import.
+    # A parsed doc whose first ambiguous unowned comment prevents a fully owned import. Retain the normalized tree and its established comment owners alongside the first diagnostic preventing edits.
     # :nodoc:
     record Rejected,
+      tree : Owned::Tree,
       reason : UnsupportedDocReason,
       line : Int32,
       column : Int32
@@ -32,9 +33,10 @@ module KYAML
       getter element_trailing = {} of YAML::Nodes::Node => Array(KYAML::Comment)
     end
 
-    # Build an owned tree with normalized **root** values, the parsed **yaml_doc**'s node structure to attach **comments** to the right owner nodes.
+    # Build an owned tree with normalized **root** values, using the parsed **yaml_doc**'s node structure and **source_lines** to attach **comments** to the right owner nodes.
     #
-    # Return `Rejected` with the location of the first comment whose placement is unsupported    #
+    # If any comment lacks a surviving owner return `Rejected` with the partially owned tree and first diagnostic location.
+    # Unexpected structural mismatches raise rather than producing a rejected import.
     # TODO: This thing is monstrous, circle back to split it up.
     def import(root : KYAML::Any, comments : Array(KYAML::Comment), yaml_doc : YAML::Nodes::Document, source_lines : Array(String)) : Owned::Tree | Rejected # ameba:disable Metrics/CyclomaticComplexity
       source = yaml_doc.nodes.first?
@@ -43,6 +45,7 @@ module KYAML
 
         if first = comments.first?
           return Rejected.new(
+            Owned::Tree.from_any(root),
             UnsupportedDocReason::UnsupportedCommentPlacement,
             first.line,
             first.column
@@ -55,14 +58,14 @@ module KYAML
       check_discarded = !ordinary?(source)
       return Owned::Tree.from_any(root) if check_discarded && comments.empty?
 
-      header = [] of KYAML::Comment
+      tree = Owned::Tree.from_any(root)
       owners = CommentOwners.new
 
       unsupported = nil.as(KYAML::Comment?)
 
       comments.each do |comment|
         if header_comment?(comment, source, yaml_doc)
-          header << comment
+          tree.header << comment
         elsif key = trailing_key_for(comment, source, source_lines)
           (owners.leading[key] ||= [] of KYAML::Comment) << comment
         elsif key = trailing_value_key_for(comment, source)
@@ -93,33 +96,25 @@ module KYAML
             raise ArgumentError.new("Unexpected block comment slot: #{hit.slot}")
           end
         else
-          if check_discarded
-            unsupported = comment
-            break
-          end
-          return Rejected.new(
-            UnsupportedDocReason::UnsupportedCommentPlacement,
-            comment.line,
-            comment.column,
-          )
+          # Keep the first unsupported placement while continuing to classify later comments
+          unsupported ||= comment
         end
       end
 
-      tree = Owned::Tree.from_any(root)
       attach(tree.root, source, owners)
-      result = Owned::Tree.new(tree.root, header: header)
-      return result unless check_discarded
+      return tree unless check_discarded || unsupported
 
-      retained = result.comments.to_set
+      retained = tree.comments.to_set
+
       if missing = comments.find { |comment| !retained.includes?(comment) }
         reason = if missing == unsupported
                    UnsupportedDocReason::UnsupportedCommentPlacement
                  else
                    UnsupportedDocReason::AmbiguousCommentOwner
                  end
-        return Rejected.new(reason, missing.line, missing.column)
+        return Rejected.new(tree, reason, missing.line, missing.column)
       end
-      result
+      tree
     end
 
     # Check whether a **node** can be attached without checking for comments lost during normalization.

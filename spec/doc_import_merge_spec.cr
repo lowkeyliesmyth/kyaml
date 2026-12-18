@@ -46,7 +46,7 @@ describe "importing comments through inline YAML merges" do
     doc.to_kyaml.should eq(expected)
   end
 
-  it "keeps legacy behavior when a later merge replaces a commented value subtree" do
+  it "omits comments from a value subtree replaced by a later merge" do
     doc = KYAML.parse_doc(<<-YAML)
       a:
         x: 1 # lost
@@ -57,7 +57,7 @@ describe "importing comments through inline YAML merges" do
       ---
       {
         a: {
-          y: 2, # lost
+          y: 2,
         },
       }
 
@@ -101,7 +101,7 @@ describe "importing comments through inline YAML merges" do
     end
   end
 
-  it "keeps legacy behavior when a removed merge entry owns a comment but contributes nothing" do
+  it "preserves the enclosing entry's comment when an empty merge entry is removed" do
     ["{}", "[]"].each do |operand|
       doc = KYAML.parse_doc(<<-YAML)
         outer: # gap-removed
@@ -113,8 +113,9 @@ describe "importing comments through inline YAML merges" do
       expected = <<-KYAML
         ---
         {
+          # gap-removed
           outer: {
-            keep: 1, # inner-kept
+            keep: 1,
           },
         }
 

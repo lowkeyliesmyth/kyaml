@@ -407,7 +407,7 @@ describe "importing parsed YAML documents" do
     doc.clone.to_kyaml.should eq(expected)
   end
 
-  it "keeps legacy behavior for duplicated keys and comment-only docs" do
+  it "retains discarded duplicate comments in snapshots and emits comment-only docs as null" do
     dupe = KYAML.parse_doc(<<-YAML)
       a: # why
        b: 1
@@ -578,7 +578,7 @@ describe "importing parsed YAML documents" do
     doc.to_kyaml.should contain("  # gap\n  outer:")
   end
 
-  it "fallback to legacy behavior when a child inside the removed merge operand owns a comment" do
+  it "retains a removed merge operand's child comment in the snapshot and omits it from output" do
     doc = KYAML.parse_doc(<<-YAML)
       <<:
         a: 1 # inside
@@ -622,8 +622,8 @@ describe "importing parsed YAML documents" do
   end
 end
 
-describe "parsed document fallback to legacy readonly behavior" do
-  it "stores all comments internally but doesn't emit any when an empty list contains comments" do
+describe "canonical emission of uneditable documents" do
+  it "stores the entry comment while omitting unsupported comments inside an empty sequence" do
     input = <<-YAML
       items: # supported
         [
@@ -637,10 +637,12 @@ describe "parsed document fallback to legacy readonly behavior" do
     expected = <<-KYAML
       ---
       {
+        # supported
         items: [],
       }
 
       KYAML
+
     comments = [
       KYAML::Comment.new(" supported", 1, 8),
       KYAML::Comment.new(" first unsupported", 3, 5),

@@ -1,7 +1,7 @@
 require "./spec_helper"
 
 describe "comment ownership in parsed doc stream" do
-  it "handles ordinary owned, unsupported legacy, and deferred docs independently" do
+  it "handles editable docs, unsupported placements, and discarded owners independently" do
     input = <<-YAML
       ---
       a: # owned
@@ -81,20 +81,20 @@ describe "comment ownership in parsed doc stream" do
         <<: *b
       YAML
 
-    legacy = <<-KYAML
+    uneditable_output = <<-KYAML
       ---
       {
         base: {
           x: 1,
         },
         result: {
-          x: 1, # removed
+          x: 1,
         },
       }
 
       KYAML
 
-    owned = <<-KYAML
+    editable_output = <<-KYAML
       ---
       {
         base: {
@@ -123,8 +123,34 @@ describe "comment ownership in parsed doc stream" do
     [returned, yielded].each do |docs|
       docs.map(&.root.["result"].["x"].as_i).should eq([1, 2])
       docs.map(&.comments).should eq(expected_comments)
-      docs.map(&.to_kyaml).should eq([legacy, owned])
-      docs.map(&.clone.to_kyaml).should eq([legacy, owned])
+      docs.map(&.to_kyaml).should eq([uneditable_output, editable_output])
+      docs.map(&.clone.to_kyaml).should eq([uneditable_output, editable_output])
+
+      output = IO::Memory.new
+      KYAML.emit_all_docs(docs, output)
+      output.to_s.should eq(uneditable_output + editable_output)
+
+      rejected, editable = docs
+
+      error = expect_raises(KYAML::UnsupportedDocError) do
+        rejected.delete(["absent"])
+      end
+
+      error.reason.should eq(KYAML::UnsupportedDocReason::AmbiguousCommentOwner)
+      error.source_line.should eq(4)
+      error.source_column.should eq(10)
+
+      editable.set({"result", "x"}, 3).should be_true
+      editable.root["base"]["x"].as_i.should eq(2)
+      rejected.to_kyaml.should eq(uneditable_output)
+
+      reparsed = KYAML.parse_all_docs(output.to_s)
+
+      reparsed[0].delete(["absent"]).should be_false
+      reparsed[0].set({"result", "x"}, 4).should be_true
+
+      reparsed[1].root["result"]["x"].as_i.should eq(2)
+      rejected.root["result"]["x"].as_i.should eq(1)
     end
   end
 end

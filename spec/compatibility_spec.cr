@@ -1,259 +1,192 @@
 require "./spec_helper"
+require "./repeated_key_fixtures_spec"
 
-# Example case yaml inputs to be parsed by this kyaml shard are stored in spec/fixtures/compatibility/v0.3.x/x.input.yaml
-# Example case kyaml expected outputs are stored in spec/fixtures/compatibility/v0.3.x/x.output.kyaml
-# Inline fixtures in this spec are the expected post-parsing but pre-emission internal kyaml structure.
-describe "KYAML 0.3.x compatibility" do
-  describe "reading and writing example files" do
-    fixture_dir = File.join(__DIR__, "fixtures", "compatibility", "v0.3.x")
+private def check_root(actual : KYAML::Any, expected : KYAML::Any) : Nil
+  actual.should eq(expected)
+  # Mapping equality ignores key order.
+  if expected.raw.is_a?(Hash)
+    actual.as_h.keys.should eq(expected.as_h.keys)
+  end
+end
 
-    fixtures = [
-      {
-        name: "mapping-comments",
-        root: KYAML::Any.new({
-          "apiVersion" => KYAML::Any.new("v1"),
-          "metadata"   => KYAML::Any.new({
-            "name"   => KYAML::Any.new("demo"),
-            "labels" => KYAML::Any.new({
-              "app" => KYAML::Any.new("demo"),
-            }),
-          }),
-          "replicas" => KYAML::Any.new(2),
-        }),
-        comments: [
-          KYAML::Comment.new(" service settings", 1, 1),
-          KYAML::Comment.new(" API version", 3, 1),
-          KYAML::Comment.new(" stable API", 4, 16),
-          KYAML::Comment.new(" service identity", 6, 3),
-          KYAML::Comment.new(" display name", 7, 14),
-          KYAML::Comment.new(" labels tail", 10, 5),
-          KYAML::Comment.new(" metadata tail", 11, 3),
-          KYAML::Comment.new(" next sibling", 12, 1),
-          KYAML::Comment.new(" mapping tail", 14, 1),
-        ],
-      },
-      {
-        name:     "empty-mapping",
-        root:     KYAML::Any.new({} of String => KYAML::Any),
-        comments: [] of KYAML::Comment,
-      },
-      {
-        name:     "empty-sequence",
-        root:     KYAML::Any.new([] of KYAML::Any),
-        comments: [] of KYAML::Comment,
-      },
-    ]
+private def check_emission(doc : KYAML::Doc, expected : String) : Nil
+  KYAML.emit_doc(doc).should eq(expected)
+  doc.to_kyaml.should eq(expected)
 
-    fixtures.each do |fixture|
-      name = fixture[:name]
+  emitted = IO::Memory.new
+  KYAML.emit_doc(doc, emitted)
+  emitted.to_s.should eq(expected)
 
-      it "reads the #{name} input into the expected values and comments" do
-        input = File.read(File.join(fixture_dir, "#{name}.input.yaml"))
+  converted = IO::Memory.new
+  doc.to_kyaml(converted)
+  converted.to_s.should eq(expected)
+end
 
-        KYAML.parse(input).should eq(fixture[:root])
+describe "KYAML compatibility with 0.3.x inputs" do
+  mapping_root = KYAML::Any.new({
+    "apiVersion" => KYAML::Any.new("v1"),
+    "metadata"   => KYAML::Any.new({
+      "name"   => KYAML::Any.new("demo"),
+      "labels" => KYAML::Any.new({
+        "app" => KYAML::Any.new("demo"),
+      }),
+    }),
+    "replicas" => KYAML::Any.new(2),
+  })
+  mapping_comments = [
+    KYAML::Comment.new(" service settings", 1, 1),
+    KYAML::Comment.new(" API version", 3, 1),
+    KYAML::Comment.new(" stable API", 4, 16),
+    KYAML::Comment.new(" service identity", 6, 3),
+    KYAML::Comment.new(" display name", 7, 14),
+    KYAML::Comment.new(" labels tail", 10, 5),
+    KYAML::Comment.new(" metadata tail", 11, 3),
+    KYAML::Comment.new(" next sibling", 12, 1),
+    KYAML::Comment.new(" mapping tail", 14, 1),
+  ]
 
-        [
-          KYAML.parse_doc(input),
-          KYAML.parse_doc(IO::Memory.new(input)),
-        ].each do |doc|
-          doc.root.should eq(fixture[:root])
-          doc.comments.should eq(fixture[:comments])
-        end
-      end
+  scalar_root = KYAML::Any.new({
+    "target" => KYAML::Any.new("new"),
+    "keep"   => KYAML::Any.new(true),
+  })
+  subtree_root = KYAML::Any.new({
+    "target" => KYAML::Any.new({
+      "new" => KYAML::Any.new(2),
+    }),
+    "keep" => KYAML::Any.new(true),
+  })
+  colliding_root = KYAML::Any.new({
+    "1"    => KYAML::Any.new("new"),
+    "keep" => KYAML::Any.new(true),
+  })
 
-      it "writes the #{name} output consistently on every cycle" do
-        input = File.read(File.join(fixture_dir, "#{name}.input.yaml"))
-        expected_output = File.read(File.join(fixture_dir, "#{name}.output.kyaml"))
-        doc = KYAML.parse_doc(input)
+  fixtures = [
+    {
+      name:                 "mapping-comments",
+      root:                 mapping_root,
+      source_comments:      mapping_comments,
+      emitted_comment_text: mapping_comments.map(&.text),
+    },
+    {
+      name:                 "empty-mapping",
+      root:                 KYAML::Any.new({} of String => KYAML::Any),
+      source_comments:      [] of KYAML::Comment,
+      emitted_comment_text: [] of String,
+    },
+    {
+      name:                 "empty-sequence",
+      root:                 KYAML::Any.new([] of KYAML::Any),
+      source_comments:      [] of KYAML::Comment,
+      emitted_comment_text: [] of String,
+    },
+    {
+      name:                 "duplicate-keys",
+      root:                 scalar_root,
+      source_comments:      [] of KYAML::Comment,
+      emitted_comment_text: [] of String,
+    },
+    {
+      name:            "duplicate-commented-key",
+      root:            scalar_root,
+      source_comments: [
+        KYAML::Comment.new(" discarded", 1, 13),
+        KYAML::Comment.new(" keep", 2, 12),
+        KYAML::Comment.new(" winning dupe", 3, 13),
+      ],
+      emitted_comment_text: [" winning dupe", " keep"],
+    },
+    {
+      name:                 "duplicate-subtree",
+      root:                 subtree_root,
+      source_comments:      [] of KYAML::Comment,
+      emitted_comment_text: [] of String,
+    },
+    {
+      name:            "duplicate-commented-subtree",
+      root:            subtree_root,
+      source_comments: [
+        KYAML::Comment.new(" discarded subtree", 2, 3),
+        KYAML::Comment.new(" winning subtree", 6, 3),
+      ],
+      emitted_comment_text: [" winning subtree"],
+    },
+    {
+      name:                 "colliding-scalar-keys",
+      root:                 colliding_root,
+      source_comments:      [] of KYAML::Comment,
+      emitted_comment_text: [] of String,
+    },
+    {
+      name:            "colliding-commented-scalar-keys",
+      root:            colliding_root,
+      source_comments: [
+        KYAML::Comment.new(" discarded", 1, 8),
+        KYAML::Comment.new(" winning", 3, 11),
+      ],
+      emitted_comment_text: [" winning"],
+    },
+  ]
 
-        3.times do
-          KYAML.emit_doc(doc).should eq(expected_output)
-          doc.to_kyaml.should eq(expected_output)
+  fixtures.each do |fixture|
+    name = fixture[:name]
+    input = CompatibilityFixtures.input(name)
+    expected = CompatibilityFixtures.output(name)
 
-          emitted = IO::Memory.new
-          KYAML.emit_doc(doc, emitted)
-          emitted.to_s.should eq(expected_output)
+    it "reads the expected values and comments from #{name}" do
+      check_root(KYAML.parse(input), fixture[:root])
 
-          converted = IO::Memory.new
-          doc.to_kyaml(converted)
-          converted.to_s.should eq(expected_output)
-
-          doc.root.should eq(fixture[:root])
-          doc.comments.should eq(fixture[:comments])
-        end
-      end
-
-      it "keeps the values, comments, and output after writing and reading back #{name}" do
-        input = File.read(File.join(fixture_dir, "#{name}.input.yaml"))
-        expected_output = File.read(File.join(fixture_dir, "#{name}.output.kyaml"))
-        original = KYAML.parse_doc(input)
-        reparsed = KYAML.parse_doc(KYAML.emit_doc(original))
-
-        reparsed.root.should eq(fixture[:root])
-        reparsed.comments.map(&.text).should eq(fixture[:comments].map(&.text))
-        KYAML.emit_doc(reparsed).should eq(expected_output)
+      [KYAML.parse_doc(input), KYAML.parse_doc(IO::Memory.new(input))].each do |doc|
+        check_root(doc.root, fixture[:root])
+        doc.comments.should eq(fixture[:source_comments])
       end
     end
 
-    it "keeps map keys in their original order across roundtrips" do
-      input = File.read(File.join(fixture_dir, "mapping-comments.input.yaml"))
+    it "writes #{name} consistently without changing the document" do
+      doc = KYAML.parse_doc(input)
+      3.times do
+        check_emission(doc, expected)
+        check_root(doc.root, fixture[:root])
+        doc.comments.should eq(fixture[:source_comments])
+      end
+    end
+
+    it "preserves values, key order, and emitted comments when reparsing #{name}" do
       original = KYAML.parse_doc(input)
       reparsed = KYAML.parse_doc(KYAML.emit_doc(original))
 
-      [original, reparsed].each do |doc|
-        root = doc.root
-        root.as_h.keys.should eq(["apiVersion", "metadata", "replicas"])
-        root["metadata"].as_h.keys.should eq(["name", "labels"])
-        root["metadata"]["labels"].as_h.keys.should eq(["app"])
-      end
-    end
-
-    it "rejects the malformed input" do
-      input = File.read(File.join(fixture_dir, "malformed.input.yaml"))
-
-      expect_raises(KYAML::ParseError) { KYAML.parse(input) }
-      expect_raises(KYAML::ParseError) { KYAML.parse(IO::Memory.new(input)) }
-      expect_raises(KYAML::ParseError) { KYAML.parse_doc(input) }
-      expect_raises(KYAML::ParseError) { KYAML.parse_doc(IO::Memory.new(input)) }
+      check_root(reparsed.root, fixture[:root])
+      reparsed.comments.map(&.text).should eq(fixture[:emitted_comment_text])
+      KYAML.emit_doc(reparsed).should eq(expected)
     end
   end
 
-  describe "repeated keys" do
-    fixture_dir = File.join(__DIR__, "fixtures", "compatibility", "v0.3.x")
+  it "keeps nested mapping keys in their original order across roundtrips" do
+    original = KYAML.parse_doc(CompatibilityFixtures.input("mapping-comments"))
+    reparsed = KYAML.parse_doc(KYAML.emit_doc(original))
 
-    scalar_root = KYAML::Any.new({
-      "target" => KYAML::Any.new("new"),
-      "keep"   => KYAML::Any.new(true),
-    })
-
-    subtree_root = KYAML::Any.new({
-      "target" => KYAML::Any.new({
-        "new" => KYAML::Any.new(2),
-      }),
-      "keep" => KYAML::Any.new(true),
-    })
-
-    colliding_root = KYAML::Any.new({
-      "1"    => KYAML::Any.new("new"),
-      "keep" => KYAML::Any.new(true),
-    })
-
-    fixtures = [
-      {
-        name:                 "duplicate-keys",
-        root:                 scalar_root,
-        source_comments:      [] of KYAML::Comment,
-        emitted_comment_text: [] of String,
-      },
-      {
-        name:            "duplicate-commented-key",
-        root:            scalar_root,
-        source_comments: [
-          KYAML::Comment.new(" discarded", 1, 13),
-          KYAML::Comment.new(" keep", 2, 12),
-          KYAML::Comment.new(" winning dupe", 3, 13),
-        ],
-        emitted_comment_text: [
-          " discarded",
-          " keep",
-        ],
-      },
-      {
-        name:                 "duplicate-subtree",
-        root:                 subtree_root,
-        source_comments:      [] of KYAML::Comment,
-        emitted_comment_text: [] of String,
-      },
-      {
-        name:            "duplicate-commented-subtree",
-        root:            subtree_root,
-        source_comments: [
-          KYAML::Comment.new(" discarded subtree", 2, 3),
-          KYAML::Comment.new(" winning subtree", 6, 3),
-        ],
-        emitted_comment_text: [" discarded subtree"],
-      },
-      {
-        name:                 "colliding-scalar-keys",
-        root:                 colliding_root,
-        source_comments:      [] of KYAML::Comment,
-        emitted_comment_text: [] of String,
-      },
-      {
-        name:            "colliding-commented-scalar-keys",
-        root:            colliding_root,
-        source_comments: [
-          KYAML::Comment.new(" discarded", 1, 8),
-          KYAML::Comment.new(" winning", 3, 11),
-        ],
-        emitted_comment_text: [" discarded"],
-      },
-    ]
-
-    fixtures.each do |fixture|
-      name = fixture[:name]
-
-      it "reads the #{name} input into the expected values" do
-        input = File.read(File.join(fixture_dir, "#{name}.input.yaml"))
-
-        KYAML.parse(input).should eq(fixture[:root])
-
-        [
-          KYAML.parse_doc(input),
-          KYAML.parse_doc(IO::Memory.new(input)),
-        ].each do |doc|
-          root = doc.root
-          root.should eq(fixture[:root])
-          root.as_h.keys.should eq(fixture[:root].as_h.keys)
-          doc.comments.should eq(fixture[:source_comments])
-        end
-      end
-
-      it "writes the #{name} output consistently on every cycle" do
-        input = File.read(File.join(fixture_dir, "#{name}.input.yaml"))
-        expected_output = File.read(File.join(fixture_dir, "#{name}.output.kyaml"))
-        doc = KYAML.parse_doc(input)
-
-        3.times do
-          KYAML.emit_doc(doc).should eq(expected_output)
-          doc.to_kyaml.should eq(expected_output)
-
-          emitted = IO::Memory.new
-          KYAML.emit_doc(doc, emitted)
-          emitted.to_s.should eq(expected_output)
-
-          converted = IO::Memory.new
-          doc.to_kyaml(converted)
-          converted.to_s.should eq(expected_output)
-
-          root = doc.root
-          root.should eq(fixture[:root])
-          root.as_h.keys.should eq(fixture[:root].as_h.keys)
-          doc.comments.should eq(fixture[:source_comments])
-        end
-      end
-
-      it "keeps the values, key order, comments, and output after writing and reading back #{name}" do
-        input = File.read(File.join(fixture_dir, "#{name}.input.yaml"))
-        expected_output = File.read(File.join(fixture_dir, "#{name}.output.kyaml"))
-        original = KYAML.parse_doc(input)
-        reparsed = KYAML.parse_doc(KYAML.emit_doc(original))
-
-        root = reparsed.root
-        root.should eq(fixture[:root])
-        root.as_h.keys.should eq(fixture[:root].as_h.keys)
-        reparsed.comments.map(&.text).should eq(fixture[:emitted_comment_text])
-        KYAML.emit_doc(reparsed).should eq(expected_output)
-      end
+    [original, reparsed].each do |doc|
+      root = doc.root
+      root.as_h.keys.should eq(["apiVersion", "metadata", "replicas"])
+      root["metadata"].as_h.keys.should eq(["name", "labels"])
+      root["metadata"]["labels"].as_h.keys.should eq(["app"])
     end
+  end
 
-    it "rejects list and map keys" do
-      input = File.read(File.join(fixture_dir, "non-scalar-key.input.yaml"))
+  it "rejects malformed input" do
+    input = CompatibilityFixtures.input("malformed")
 
-      expect_raises(KYAML::NonStringKeyError) { KYAML.parse(input) }
-      expect_raises(KYAML::NonStringKeyError) { KYAML.parse(IO::Memory.new(input)) }
-      expect_raises(KYAML::NonStringKeyError) { KYAML.parse_doc(input) }
-      expect_raises(KYAML::NonStringKeyError) { KYAML.parse_doc(IO::Memory.new(input)) }
-    end
+    expect_raises(KYAML::ParseError) { KYAML.parse(input) }
+    expect_raises(KYAML::ParseError) { KYAML.parse(IO::Memory.new(input)) }
+    expect_raises(KYAML::ParseError) { KYAML.parse_doc(input) }
+    expect_raises(KYAML::ParseError) { KYAML.parse_doc(IO::Memory.new(input)) }
+  end
+
+  it "rejects list and map keys" do
+    input = CompatibilityFixtures.input("non-scalar-key")
+
+    expect_raises(KYAML::NonStringKeyError) { KYAML.parse(input) }
+    expect_raises(KYAML::NonStringKeyError) { KYAML.parse(IO::Memory.new(input)) }
+    expect_raises(KYAML::NonStringKeyError) { KYAML.parse_doc(input) }
+    expect_raises(KYAML::NonStringKeyError) { KYAML.parse_doc(IO::Memory.new(input)) }
   end
 end

@@ -43,6 +43,43 @@ module KYAML
       line[0, comment.column - 1].strip.empty?
     end
 
+    # Find the block sequence element introduced by a dash at **line** and **column** in the **node**, using **lines** as an intermediate lookup reference. **lines** is the original yaml source split on each line into an array of strings,
+    #
+    # A comment after the dash belongs to the element whose value begins on a later line.
+    #
+    # ```
+    # items`
+    #   - # item
+    #     value
+    # ```
+    private def dash_hit(
+      node : YAML::Nodes::Node,
+      line : Int32,
+      column : Int32,
+      lines : Array(String),
+    ) : BlockHit?
+      return unless node.start_line <= line <= node.end_line
+
+      case node
+      when YAML::Nodes::Mapping, YAML::Nodes::Sequence
+        if node.is_a?(YAML::Nodes::Sequence) && node.style.block? && collection_start(node, lines)[1] == column
+          element = node.nodes.find { |child| child.start_line >= line }
+
+          # An implicit null on the dsah line must not transfer its comment to the next sequence element.
+          return unless element && element.start_line > line
+
+          return BlockHit.new(BlockSlot::ElementLeading, element, column)
+        end
+
+        node.nodes.each do |child|
+          hit = dash_hit(child, line, column, lines)
+          return hit if hit
+        end
+      end
+
+      nil
+    end
+
     # Search a block **sequence** for the location that a **comment** is attached. Use the original source **lines** to determine the block's indentation.
     private def sequence_block_hit(
       comment : KYAML::Comment,
@@ -139,20 +176,23 @@ module KYAML
     # Find where in a **doc**'s block **root** or its descendants node a standalone **comment** is attached.
     #
     # Ignores comments beyond the doc's end or on its explicit end marker calculated from the original source **lines**.
-    private def block_hit(
-      comment : KYAML::Comment,
-      root : YAML::Nodes::Node,
-      doc : YAML::Nodes::Document,
-      lines : Array(String),
-    ) : BlockHit?
-      return unless standalone?(comment, lines)
-
+    private def block_hit(comment : KYAML::Comment, root : YAML::Nodes::Node, doc : YAML::Nodes::Document, lines : Array(String)) : BlockHit? # ameba:disable Metrics/CyclomaticComplexity
       # Comments after an explicit document end do not belong to the root collection.
       ending = lines[doc.end_line - 1]? if doc.end_line > 0
       if ending && ending.matches?(/\A\.\.\.(?:[ \t]|\z)/)
         return if comment.line >= doc.end_line
       end
       return if doc.end_line > 0 & comment.line > doc.end_line
+
+      line = lines[comment.line - 1]
+      return unless line
+
+      prefix = line[0, comment.column - 1].rstrip
+
+      unless prefix.empty?
+        return unless prefix.strip == "-"
+        return dash_hit(root, comment.line, prefix.size, lines)
+      end
 
       case root
       when YAML::Nodes::Mapping
