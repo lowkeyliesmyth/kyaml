@@ -11,7 +11,7 @@ tasks:
   actionlint:fix:
     desc: Analyze and fix GHA workflows
     cmds:
-      - zizmor . --fix=all
+      - zizmor . --fix=safe
 
   coverage:
     desc: Run code coverage

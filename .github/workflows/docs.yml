@@ -19,8 +19,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 env:
   CRYSTAL_VERSION: "1.21.0"
@@ -28,12 +26,16 @@ env:
 jobs:
   build:
     name: Build API docs
+    permissions:
+      contents: read
+      pages: read # configure-pages reads the existing site settings.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           # A blank ref makes checkout fall back to the dispatching ref.
           ref: ${{ inputs.ref }}
+          persist-credentials: false
 
       - uses: crystal-lang/install-crystal@v1.10.0
         with:
@@ -57,6 +59,10 @@ jobs:
   deploy:
     name: Deploy API docs
     needs: build
+    permissions:
+      contents: read
+      pages: write # deploy-pages creates the Pages deployment.
+      id-token: write # deploy-pages uses OIDC to verify the deployment source.
     runs-on: ubuntu-latest
     environment:
       name: github-pages
