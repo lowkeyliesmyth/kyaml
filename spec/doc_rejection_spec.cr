@@ -73,7 +73,7 @@ describe "stored document diagnostics" do
   it "reports the first problematic comment in source order" do
     prefix = "ok: 1 # kept\n"
     duplicate = "x: 1 # lost\nx: 2\n"
-    sequence = "items: [\n  # misplaced\n]\n"
+    sequence = "items:\n  [ # misplaced\n  ]\n"
 
     first = KYAML.parse_doc(prefix + duplicate + sequence)
     second = KYAML.parse_doc(prefix + sequence + duplicate)
@@ -82,7 +82,7 @@ describe "stored document diagnostics" do
     second.comments.map(&.text).should eq([" kept", " misplaced", " lost"])
 
     check_rejection(first, ambiguous, 2, 6, "---\n{\n  ok: 1, # kept\n  x: 2,\n  items: [],\n}\n")
-    check_rejection(second, misplaced, 3, 3, "---\n{\n  ok: 1, # kept\n  items: [],\n  x: 2,\n}\n")
+    check_rejection(second, misplaced, 3, 5, "---\n{\n  ok: 1, # kept\n  items: [],\n  x: 2,\n}\n")
   end
 
   it "keeps the first supplied diagnostic after the caller clears the comments" do

@@ -13,12 +13,12 @@ end
 describe "partial comment ownership during import" do
   it "keeps later entry comments after two unsupported placements" do
     text = <<-YAML
-      a: [
-        # first
-      ]
-      b: [
-        # second
-      ]
+      a:
+        [ # first
+        ]
+      b:
+        [ # second
+        ]
       name: web # public
       YAML
 
@@ -46,15 +46,15 @@ describe "partial comment ownership during import" do
 
     error.reason.should eq(KYAML::UnsupportedDocReason::UnsupportedCommentPlacement)
     error.source_line.should eq(2)
-    error.source_column.should eq(3)
+    error.source_column.should eq(5)
   end
 
   it "keeps a later winner while reporting the earlier discarded owner" do
     text = <<-YAML
       name: old # lost
-      items: [
-        # unsupported
-      ]
+      items:
+        [ # unsupported
+        ]
       name: web # winner
       YAML
 
@@ -91,7 +91,7 @@ describe "partial comment ownership during import" do
   end
 
   it "propagates structural errors after an unsupported placement" do
-    text = "items: [\n  # unsupported\n]\n"
+    text = "items:\n  [ # unsupported\n  ]\n"
 
     expect_raises(ArgumentError) do
       KYAML::Importer.import(
@@ -105,9 +105,9 @@ describe "partial comment ownership during import" do
 
   it "keeps a dash comment on the following mapping after an unsupported placement" do
     doc = KYAML.parse_doc(<<-YAML)
-      bad: [
-        # lost
-      ]
+      bad:
+        [ # lost
+        ]
       items:
         - a: 1
         - # second

@@ -159,7 +159,7 @@ end
 
 describe "op-specific checks on a non-editable mapping" do
   it "rejects equal replacement, conflicting rename, missing source, and missing target deletion before inspecting the target" do
-    doc = KYAML.parse_doc("name: web\ntitle: api\nitems: [\n  # misplaced\n]\n")
+    doc = KYAML.parse_doc("name: web\ntitle: api\nitems:\n  [ # misplaced\n  ]\n")
     before = mutation_snapshot(doc)
 
     attempts = [
@@ -176,7 +176,7 @@ describe "op-specific checks on a non-editable mapping" do
       error.path.should eq([key])
       error.reason.should eq(KYAML::UnsupportedDocReason::UnsupportedCommentPlacement)
       error.source_line.should eq(4)
-      error.source_column.should eq(3)
+      error.source_column.should eq(5)
 
       mutation_snapshot(doc).should eq(before)
     end

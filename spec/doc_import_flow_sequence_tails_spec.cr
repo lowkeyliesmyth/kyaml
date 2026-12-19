@@ -73,7 +73,7 @@ describe "comments at the end of parsed flow lists" do
     KYAML.parse(expected).should eq(doc.root)
   end
 
-  it "keeps the comment available but leaves it out of the output for an empty list with a comment inside" do
+  it "keeps the entry comment separate from the empty sequence's tail" do
     doc = KYAML.parse_doc(<<-YAML)
       items: # gap
         [
@@ -81,13 +81,38 @@ describe "comments at the end of parsed flow lists" do
         ]
       YAML
 
+    expected = <<-KYAML
+      ---
+      {
+        # gap
+        items: [
+          # empty
+        ],
+      }
+
+      KYAML
+
     doc.root["items"].as_a.should be_empty
     doc.comments.should eq([
       KYAML::Comment.new(" gap", 1, 8),
       KYAML::Comment.new(" empty", 3, 5),
     ])
-    doc.to_kyaml.should eq("---\n{\n  # gap\n  items: [],\n}\n")
-    doc.clone.to_kyaml.should eq(doc.to_kyaml)
+    doc.to_kyaml.should eq(expected)
+    doc.clone.to_kyaml.should eq(expected)
+  end
+
+  it "keeps an empty sequence's tail inside a cuddled parent" do
+    text = <<-KYAML
+      ---
+      [[
+        # inner
+      ], {}]
+
+      KYAML
+
+    doc = KYAML.parse_doc(text, strict: true)
+    doc.comments.should eq([KYAML::Comment.new(" inner", 3, 3)])
+    doc.to_kyaml.should eq(text)
   end
 
   it "keeps a comment above a later item and a comment after the last item" do

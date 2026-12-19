@@ -106,8 +106,8 @@ describe "KYAML::Doc#set against scalar values" do
         KYAML::UnsupportedDocReason::AmbiguousCommentOwner, 1, 6,
       },
       {
-        KYAML.parse_doc("items: [\n  # misplaced\n]\n"),
-        KYAML::UnsupportedDocReason::UnsupportedCommentPlacement, 2, 3,
+        KYAML.parse_doc("items:\n  [ # misplaced\n  ]\n"),
+        KYAML::UnsupportedDocReason::UnsupportedCommentPlacement, 2, 5,
       },
     ]
 

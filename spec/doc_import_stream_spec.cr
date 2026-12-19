@@ -7,9 +7,9 @@ describe "comment ownership in parsed doc stream" do
       a: # owned
         b: 1
       ---
-      items: [
-        # unsupported
-      ]
+      items:
+        [ # unsupported
+        ]
       ---
       x: # discarded
         old: 1
@@ -36,7 +36,7 @@ describe "comment ownership in parsed doc stream" do
 
     # Unsupported comment example: the comment is invalid and not displayed but still tracked.
     docs[1].root["items"].as_a.should be_empty
-    docs[1].comments.should eq([KYAML::Comment.new(" unsupported", 6, 3)])
+    docs[1].comments.should eq([KYAML::Comment.new(" unsupported", 6, 5)])
     docs[1].to_kyaml.should eq(<<-YAML)
       ---
       {
