@@ -115,6 +115,80 @@ describe "comments at the end of parsed flow lists" do
     doc.to_kyaml.should eq(text)
   end
 
+  it "preserves root tail comments through snapshots, cloning, and strict reparsing" do
+    doc = KYAML.parse_doc("[\n    # first\n    #  second\n]\n")
+
+    comments = [
+      KYAML::Comment.new(" first", 2, 5),
+      KYAML::Comment.new("  second", 3, 5),
+    ]
+
+    expected = <<-KYAML
+      ---
+      [
+        # first
+        #  second
+      ]
+
+      KYAML
+
+    copy = doc.clone
+    doc.comments.clear
+    doc.root.as_a << KYAML::Any.new("detached")
+
+    [doc, copy].each do |candidate|
+      candidate.root.as_a.should be_empty
+      2.times { KYAML.emit_doc(candidate).should eq(expected) }
+      candidate.comments.should eq(comments)
+    end
+
+    reparsed = KYAML.parse_doc(doc.to_kyaml, strict: true)
+
+    reparsed.comments.should eq([
+      KYAML::Comment.new(" first", 3, 3),
+      KYAML::Comment.new("  second", 4, 3),
+    ])
+    reparsed.to_kyaml.should eq(expected)
+  end
+
+  it "keeps the entry comment when replacing the empty sequence" do
+    doc = KYAML.parse_doc(<<-YAML)
+      items: [
+        # inside
+      ] # outside
+      YAML
+
+    expected = <<-KYAML
+      ---
+      {
+        items: [
+          # inside
+        ], # outside
+      }
+
+      KYAML
+
+    doc.set(["items"], [] of String).should be_false
+    doc.to_kyaml.should eq(expected)
+
+    doc.set(["items"], "ready").should be_true
+    doc.comments.should eq([KYAML::Comment.new(" outside", 3, 3)])
+
+    doc.to_kyaml.should eq(<<-KYAML)
+      ---
+      {
+        items: "ready", # outside
+      }
+
+      KYAML
+  end
+
+  it "rejects an unterminated sequence containing a standalone comment" do
+    expect_raises(KYAML::ParseError) do
+      KYAML.parse_doc("[\n  # tail\n", strict: true)
+    end
+  end
+
   it "keeps a comment above a later item and a comment after the last item" do
     doc = KYAML.parse_doc(<<-YAML)
       items: # gap

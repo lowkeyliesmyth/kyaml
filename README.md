@@ -169,15 +169,15 @@ doc = KYAML.parse_doc(<<-KYAML)
 KYAML
 
 puts KYAML.emit_doc(doc) # both comments are preserved in output. pinky-swear.
-# ---
 # # service definition
+# ---
 # {
 #   name: "web", # public name
 # }
 
 ```
 
-That being said, there are a few exceptions. A doc with duplicate keys, YAML merges, anchors, aliases, or an unsupported comment placement will omit them from output. For example, a comment inside an empty sequence can trigger fallback and will not be emitted in the output.
+That being said, there are a few exceptions. A doc with duplicate keys, YAML merges or an unsupported comment placement will omit them from output. For example, a comment inside an empty sequence can trigger fallback and will not be emitted in the output.
 
 ### Editing docs with comments
 So let's say you want to do more than just convert a YAML file to KYAML. We've got some managed mutation operations that make sure comments move with their owners. For example here we rename a ConfigMap key, change its value, and remove a temporary setting.
