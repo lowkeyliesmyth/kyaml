@@ -93,16 +93,18 @@ module KYAML
     # Return the failed operation.
     getter operation : MutationOperation
     # Return the stored copy of the mapping path.
-    getter path : Array(String)
+    #
+    # String segments are mapping keys. Int32 segments are zero-based sequence indices.
+    getter path : Array(String | Int32)
 
     # Record **operation** and copy **path**, preserving **message** and the optional originating **cause**.
     def initialize(
       @operation : MutationOperation,
-      path : Indexable(String),
+      path : Indexable(String | Int32),
       message : String,
       cause : Exception? = nil,
     )
-      @path = Array(String).new(path.size) do |index|
+      @path = Array(String | Int32).new(path.size) do |index|
         path[index]
       end
       super(message, cause)
@@ -120,9 +122,9 @@ module KYAML
     end
   end
 
-  # Raised when a mutation path contains no segment keys.
+  # Raised when a mutation path contains no segments.
   class InvalidPathError < MutationError
-    def initialize(operation : MutationOperation, path : Indexable(String))
+    def initialize(operation : MutationOperation, path : Indexable(String | Int32))
       super(operation, path, "Mutation requires at least one path segment")
     end
   end
@@ -134,7 +136,7 @@ module KYAML
 
     def initialize(
       operation : MutationOperation,
-      path : Indexable(String),
+      path : Indexable(String | Int32),
       @segment_index : Int32,
       @key : String,
     )
@@ -143,19 +145,64 @@ module KYAML
   end
 
   # Raised when traversal requires a mapping but instead gets a value of kind **actual**.
-  # A nil **segment_index** identifies the doc root, and zero identifies the value at the first key.
+  # A nil **segment_index** identifies the doc root. Otherwise identifies the segment that selected the value.
   class ExpectedMappingError < MutationError
+    # Return the position of the segment that selected the unexpected value. Or nil for the root.
     getter segment_index : Int32?
+
+    # Return the kind of value actually received.
     getter actual : String
 
     def initialize(
       operation : MutationOperation,
-      path : Indexable(String),
+      path : Indexable(String | Int32),
       @segment_index : Int32?,
       @actual : String,
     )
       location = @segment_index.nil? ? "root" : "path segment #{@segment_index}"
       super(operation, path, "Expected a mapping at #{location}, found #{@actual}")
+    end
+  end
+
+  # Raised when traversal requires a sequence but instead gets a value of kind **actual**.
+  # A nil **segment_index** identifies the doc root. Otherwise identifies the segment that selected the value.
+  class ExpectedSequenceError < MutationError
+    # Return the position of the segment that selected the unexpected value. Or nil for the root.
+    getter segment_index : Int32?
+
+    # Return the kind of value actually received.
+    getter actual : String
+
+    def initialize(
+      operation : MutationOperation,
+      path : Indexable(String | Int32),
+      @segment_index : Int32?,
+      @actual : String,
+    )
+      location = @segment_index.nil? ? "root" : "path segment #{@segment_index}"
+      super(operation, path, "Expected a sequence at #{location}, found #{@actual}")
+    end
+  end
+
+  # Raised when a sequence index is negative or outside the bounds of the existing sequence.
+  class InvalidSequenceIndexError < MutationError
+    # Return the zero-based position of the invalid index in the mutation path.
+    getter segment_index : Int32
+
+    # Return the requested sequence index.
+    getter index : Int32
+
+    # Return the number of elements in the sequence.
+    getter sequence_length : Int32
+
+    def initialize(
+      op : MutationOperation,
+      path : Indexable(String | Int32),
+      @segment_index : Int32,
+      @index : Int32,
+      @sequence_length : Int32,
+    )
+      super(op, path, "Invalid index #{@index} at path segment #{@segment_index} for sequence with length #{@sequence_length}")
     end
   end
 
@@ -169,7 +216,7 @@ module KYAML
 
     def initialize(
       operation : MutationOperation,
-      path : Indexable(String),
+      path : Indexable(String | Int32),
       value_path : Indexable(String | Int32),
       message : String,
       cause : Exception? = nil,
@@ -191,7 +238,7 @@ module KYAML
     # Record the rejected **operation** and **reason**, copying **path**. Use **source_line** and **source_column** to locate the problem.
     def initialize(
       operation : MutationOperation,
-      path : Indexable(String),
+      path : Indexable(String | Int32),
       @reason : UnsupportedDocReason,
       *,
       @source_line : Int32? = nil,

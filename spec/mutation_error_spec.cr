@@ -187,7 +187,7 @@ end
 
 describe KYAML::InvalidMutationValueError do
   it "keeps both paths and the original error when part of the new value is invalid" do
-    path = ["spec"]
+    path = ["spec", 0, "0"]
     value_path = ["ports", 1] of String | Int32
     cause = OverflowError.new
     error = KYAML::InvalidMutationValueError.new(
@@ -200,8 +200,43 @@ describe KYAML::InvalidMutationValueError do
     path.clear
     value_path.clear
 
-    error.path.should eq(["spec"])
+    error.path.should eq(["spec", 0, "0"])
     error.value_path.should eq(["ports", 1])
     error.cause.should be(cause)
+  end
+end
+
+describe KYAML::ExpectedSequenceError do
+  it "identifies the root or the segment that selected the wrong container" do
+    op = KYAML::MutationOperation::Set
+    root = KYAML::ExpectedSequenceError.new(op, [0], nil, "mapping")
+    nested = KYAML::ExpectedSequenceError.new(op, {"ports", 3}, 0, "mapping")
+
+    root.segment_index.should be_nil
+    root.path.should eq([0])
+
+    nested.segment_index.should eq(0)
+    nested.actual.should eq("mapping")
+    nested.path.should eq(["ports", 3])
+  end
+end
+
+describe KYAML::InvalidSequenceIndexError do
+  # Cover these cases
+  # - negative index
+  # - zero index on an empty sequence
+  # - index overflow
+  it "reports the failing segment, requested index, and sequence length" do
+    [{-1, 2}, {0, 0}, {2, 2}].each do |index, length|
+      path = ["ports", index, "name"]
+      error = KYAML::InvalidSequenceIndexError.new(KYAML::MutationOperation::Set, path, 1, index, length)
+      path.clear
+
+      error.operation.should eq(KYAML::MutationOperation::Set)
+      error.path.should eq(["ports", index, "name"])
+      error.segment_index.should eq(1)
+      error.index.should eq(index)
+      error.sequence_length.should eq(length)
+    end
   end
 end
