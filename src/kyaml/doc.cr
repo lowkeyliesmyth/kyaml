@@ -12,7 +12,7 @@ module KYAML
   #
   # `#root` and `#comments` return detached isolated snapshots. Snapshots are not linked so changing a snapshot does not change the original doc, and later edits do not update earlier snapshots.
   #
-  # Edit mapping entries with `#set`, `#rename`, and `#delete`. Edits must be serialized and must not run concurrently with emission.
+  # Use `#set` to insert or replace mapping entries or sequence elements. Serialize edits and make sure they're not run concurrently with emission.
 
   class Doc
     # Keep the complete  comment snapshot and first diagnostic location for a non-editabled doc.
@@ -95,52 +95,81 @@ module KYAML
       KYAML.emit_doc(self)
     end
 
-    # Copy and validate **path** for mutation **op**, returning both the copied keys and their existing parent mapping.
-    #
-    # Raise before inspecting the destination entry if the path is empty, the doc is non-editable, or traversal fails.
+    # Copy the string-only **path** for mutation **op** and resolve its parent mapping.
     private def mutation_target(op : MutationOperation, path : Indexable(String)) : Tuple(Array(String), Owned::Mapping)
       keys = Array(String).new(path.size) { |idx| path[idx] }
-      raise InvalidPathError.new(op, keys) if keys.empty?
-
-      {keys, mutation_parent(op, keys)}
+      {keys, mutation_parent(op, keys).as(Owned::Mapping)}
     end
 
-    # Return the existing mapping that would contain the last key in **keys**.
-    # Validate the root before checking editability, labeling the mutation **op** in any raised errors.
-    private def mutation_parent(op : MutationOperation, keys : Array(String)) : Owned::Mapping
-      parent = require_mapping(@tree.root, op, keys, nil)
+    # Resolve the parent container of the final segment in the copied **path** for mutation **op**.
+    #
+    # Every intermediate value must already exist. A final mapping key can be absent, but a final sequence index must already exist.
+    private def mutation_parent(op : MutationOperation, path : Indexable(String | Int32)) : Owned::Node
+      raise InvalidPathError.new(op, path) if path.empty?
 
-      if rejection = @rejection
-        raise UnsupportedDocError.new(
-          op,
-          keys,
-          rejection.reason,
-          source_line: rejection.line,
-          source_column: rejection.column,
-        )
+      node = @tree.root
+      idx = 0
+
+      loop do
+        segment = path[idx]
+        require_container(node, op, path, idx)
+        require_editable(op, path) if idx.zero?
+
+        if segment.is_a?(String)
+          return node if idx == path.size - 1
+
+          entry = node.as(Owned::Mapping)[segment]? || raise MissingPathError.new(op, path, idx, segment)
+          node = entry.value
+        else
+          elems = node.as(Owned::Sequence).elements
+
+          if segment < 0 || segment >= elems.size
+            raise InvalidSequenceIndexError.new(op, path, idx, segment, elems.size)
+          end
+
+          return node if idx == path.size - 1
+
+          node = elems[segment].value
+        end
+
+        idx += 1
       end
-
-      (keys.size - 1).times do |idx|
-        key = keys[idx]
-        entry = parent[key]? || raise MissingPathError.new(op, keys, idx, key)
-        parent = require_mapping(entry.value, op, keys, idx)
-      end
-
-      parent
     end
 
-    # Check and return **node** if it is a mapping.  Otherwise raise.
-    # Mutation **op**, path **keys**, and path position **index** are used for error diagnostics.
-    private def require_mapping(
+    # Check that **node** supports the segment at **idx** in **path**.
+    # Report the segment that selected the unexpected container, or nil for the root.
+    private def require_container(
       node : Owned::Node,
       op : MutationOperation,
-      keys : Array(String),
-      index : Int32?,
-    ) : Owned::Mapping
-      return node if node.is_a?(Owned::Mapping)
+      path : Indexable(String | Int32),
+      idx : Int32,
+    ) : Nil
+      location = idx.zero? ? nil : idx - 1
 
-      actual = node.is_a?(Owned::Scalar) ? "scalar (#{node.raw.class})" : "sequence"
-      raise ExpectedMappingError.new(op, keys, index, actual)
+      if path[idx].is_a?(String)
+        return if node.is_a?(Owned::Mapping)
+
+        actual = node.is_a?(Owned::Scalar) ? "scalar (#{node.raw.class})" : "sequence"
+        raise ExpectedMappingError.new(op, path, location, actual)
+      else
+        return if node.is_a?(Owned::Sequence)
+
+        actual = node.is_a?(Owned::Scalar) ? "scalar (#{node.raw.class})" : "mapping"
+        raise ExpectedSequenceError.new(op, path, location, actual)
+      end
+    end
+
+    # Confirm that this doc is editable. Raise the stored rejection diagnostic for **op** at **path** when the doc is uneditable.
+    private def require_editable(op : MutationOperation, path : Indexable(String | Int32)) : Nil
+      return unless rejection = @rejection
+
+      raise UnsupportedDocError.new(
+        op,
+        path,
+        rejection.reason,
+        source_line: rejection.line,
+        source_column: rejection.column,
+      )
     end
 
     # Shallow-copy the source doc. Keep shallow copying private to avoid allowing mutable state sharing.

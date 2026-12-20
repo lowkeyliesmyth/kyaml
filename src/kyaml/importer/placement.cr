@@ -181,28 +181,31 @@ module KYAML
       nil
     end
 
-    # Find the flow-style sequence in the **source** subtree that owns the following tail **comment**.
+    # Find the flow-style sequence in the **source** subtree that owns the following tail **comment**. For an empty sequence use **source_lines** to verify that the comment has its own line inside the brackets.
     #
     # Require a line after the last element and before the closing bracket.
     private def flow_sequence_tail_for(
       comment : KYAML::Comment,
       source : YAML::Nodes::Node,
+      source_lines : Array(String),
     ) : YAML::Nodes::Sequence?
       case source
       when YAML::Nodes::Mapping
         source.each do |_, v|
-          found = flow_sequence_tail_for(comment, v)
+          found = flow_sequence_tail_for(comment, v, source_lines)
           return found if found
         end
       when YAML::Nodes::Sequence
-        if source.style.flow? && comment.line < source.end_line
+        if source.style.flow? && source.start_line <= comment.line && comment.line < source.end_line
           if last = source.nodes.last?
             return source if last.end_line < comment.line
+          elsif standalone?(comment, source_lines) && flow_opener_before_comment?(source, comment, source_lines, '[')
+            return source
           end
         end
 
         source.nodes.each do |elem|
-          found = flow_sequence_tail_for(comment, elem)
+          found = flow_sequence_tail_for(comment, elem, source_lines)
           return found if found
         end
       end

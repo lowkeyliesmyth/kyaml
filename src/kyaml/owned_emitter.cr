@@ -66,12 +66,9 @@ module KYAML
 
     # Write a cuddled **sequence** when eligible, otherwise start each element on a new indented line.
     #
-    # An empty sequence is `[]`, but raises if it has tail comments.
+    # An empty sequence with tail comments uses multiple lines.
     private def emit_sequence(sequence : Owned::Sequence) : Nil
-      if sequence.elements.empty?
-        unless sequence.tail.empty?
-          raise KYAML::EmitError.new("Can't render sequence tail comments in an empty sequence.")
-        end
+      if sequence.elements.empty? && sequence.tail.empty?
         @io << "[]"
         return
       end

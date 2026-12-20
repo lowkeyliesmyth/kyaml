@@ -623,12 +623,12 @@ describe "importing parsed YAML documents" do
 end
 
 describe "canonical emission of uneditable documents" do
-  it "stores the entry comment while omitting unsupported comments inside an empty sequence" do
+  it "preserves entry and empty sequence tail comments through cloning and renaming" do
     input = <<-YAML
       items: # supported
         [
-          # first unsupported
-          # second unsupported
+          # first
+          # second
         ]
 
       YAML
@@ -638,15 +638,18 @@ describe "canonical emission of uneditable documents" do
       ---
       {
         # supported
-        items: [],
+        items: [
+          # first
+          # second
+        ],
       }
 
       KYAML
 
     comments = [
       KYAML::Comment.new(" supported", 1, 8),
-      KYAML::Comment.new(" first unsupported", 3, 5),
-      KYAML::Comment.new(" second unsupported", 4, 5),
+      KYAML::Comment.new(" first", 3, 5),
+      KYAML::Comment.new(" second", 4, 5),
     ]
     doc.root["items"].as_a.should be_empty
     doc.comments.should eq(comments)
@@ -655,6 +658,9 @@ describe "canonical emission of uneditable documents" do
     copy = doc.clone
     copy.comments.should eq(comments)
     copy.to_kyaml.should eq(expected)
+    copy.rename(["items"], "tasks").should be_true
+    copy.to_kyaml.should eq(expected.sub("items:", "tasks:"))
+    doc.to_kyaml.should eq(expected)
   end
 
   it "records a comment after a single value without turning it into a header" do

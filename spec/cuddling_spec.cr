@@ -155,9 +155,9 @@ describe "sequence cuddling in uneditable docs" do
   it "cuddles an eligible sibling when another sequence contains an unsupported comment" do
     doc = KYAML.parse_doc(<<-YAML)
       items: [{}, []]
-      other: [
-        # unsupported
-      ]
+      other:
+        [ # unsupported
+        ]
       YAML
 
     expected = <<-KYAML
@@ -178,9 +178,9 @@ describe "sequence cuddling in uneditable docs" do
         - a: 1 # inside
         - b: 2
       plain: [{a: 1}, {b: 2}]
-      other: [
-        # unsupported
-      ]
+      other:
+        [ # unsupported
+        ]
       YAML
 
     expected = <<-KYAML
