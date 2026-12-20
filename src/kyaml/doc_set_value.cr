@@ -14,8 +14,8 @@ module KYAML
       # Reusable temporary emission validation working area
       @probe = IO::Memory.new
 
-      # Store the destination **keys** for mutation location error reporting.
-      def initialize(@keys : Array(String))
+      # Store the destination **path** for mutation location error reporting.
+      def initialize(@path : Array(String | Int32))
       end
 
       # Recursively validate the contents of **value**, including any wrapped collections.
@@ -109,7 +109,7 @@ module KYAML
       private def invalid(message : String, cause : Exception? = nil) : NoReturn
         raise InvalidMutationValueError.new(
           MutationOperation::Set,
-          @keys,
+          @path,
           @trail,
           message,
           cause

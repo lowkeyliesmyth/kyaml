@@ -4,43 +4,64 @@ require "./doc_set_value"
 
 module KYAML
   class Doc
-    # Insert or replace **value** at the mapping entry identified by **path**.
+    # Insert or replace a mapping entry or an existing sequence element at **path** with a normalized **value**.
     #
-    # Accepts supported scalars, `KYAML::Any`, and recursively nested arrays and hashes. The provided value is normalized and copied before actually applying to the doc. Empty strings, dots, and slashes are valid key content. Missing intermediate mappings are not auto-created.
+    # A string segment selects a literal, case-sensitive mapping key.
+    # An Int32 segment selects a zero-based sequence index.
+    # Missing intermediate containers aren't autocreated and must exist already. But a final mapping key can be new.
     #
-    # Return true when a new entry is successfully appended or when an existing value is updated. Replacement preserves the entry's position and comments and discards the old value subtree and its comments.
-    # Return false when the normalized value is deeply equal. Mapping equality ignores entry order.
+    # Supported values can be scalars, `KYAML::Any`, and recursively nested arrays and hashes.
     #
-    # Raise `InvalidPathError` for an empty **path**, `MissingPathError` for a missing parent, or `ExpectedMappingError` if the root or a parent is not a mapping.
-    # Raise `UnsupportedDocError` for a non-editable doc, before looking up keys or checking **value**.
-    # Raise `InvalidMutationValueError` if **value** can't be normalized or emitted. E.g. because it contains a cycle or a non-finite float.
-    # Unsupported Crystal value types fail at compile time.
-
+    # Return true when a new entry is successfully appended or when an existing value is updated. The target entry or element's position and direct owned comments are preserved, but any comments belonging to a replaced value subtree are discarded.
+    # Return false when the normalized value is equal to the current target, preserving the existing order and comments.
     #
-    # Failed operations leave the doc unchanged. Callers must serialize mutations and emission on the same doc.
+    # Raise `InvalidPathError` for an empty path or `MissingPathError` for a missing intermediate key.
+    # Raise `ExpectedMappingError` or `ExpectedSequenceError` for an incompatible container.
+    # Raise `InvalidSequenceIndexError` for a negative or out-of-range index.
+    # Raise `UnsupportedDocError` when the root kind is valid but the document is non-editable.
+    # Raise `InvalidMutationValueError` when the proposed value fails validation.
+    # Unsupported Crystal value types will fail at compile time.
+    #
+    # Failed ops are no-ops and leave the doc unmodified.
+    # Callers must serialize mutations and must not edit and emit the same doc concurrently.
     #
     # ```
-    # doc = KYAML.parse_doc("{spec: {replicas: 1}}")
-    # doc.set({"spec", "replicas"}, 3)   # => true
-    # doc.set({"spec", "replicas"}, 3)   # => false
-    # doc.set({"spec", "enabled"}, true) # => true
-    # doc.root["spec"]["replicas"].as_i  # => 3
+    # doc = KYAML.parse_doc("{ports: [{port: 80}]}")
+    # doc.set({"ports", 0, "port"}, 443)    # => true
+    # doc.set({"ports", 0, "port"}, 443)    # => false
+    # doc.set({"ports", 0, "name"}, "web")  # => true
+    # doc.set({"ports", 0}, {"port" => 80}) # => true
     # ```
-    def set(path : Indexable(String), value) : Bool
-      keys, parent = mutation_target(MutationOperation::Set, path)
-      prepared = SetValue.new(keys).build(value)
-      key = keys.last
+    def set(path : Indexable(String | Int32), value) : Bool
+      segments = Array(String | Int32).new(path.size) { |idx| path[idx] }
+      parent = mutation_parent(MutationOperation::Set, segments)
+      prepared = SetValue.new(segments).build(value)
+      key = segments.last
 
-      if entry = parent[key]?
-        return false if entry.value.to_any == prepared
-
-        entry.value = Owned::Tree.from_any(prepared).root
-      else
-        # Check that the emitter can write the new key before publishing its entry.
-        Scalar.key(IO::Memory.new, key)
-        node = Owned::Tree.from_any(prepared).root
-        parent.entries = parent.entries + [Owned::Entry.new(key, node)]
+      if key.is_a?(Int32)
+        return replace_value(parent.as(Owned::Sequence).elements[key], prepared)
       end
+
+      mapping = parent.as(Owned::Mapping)
+
+      if entry = mapping[key]?
+        return replace_value(entry, prepared)
+      end
+
+      # Check that the emitter can write the new key before publishing its entry.
+      Scalar.key(IO::Memory.new, key)
+      node = Owned::Tree.from_any(prepared).root
+      mapping.entries = mapping.entries + [Owned::Entry.new(key, node)]
+      true
+    end
+
+    # Replace the value of **owner** with **prepared** while still preserving the owner's identity and owned comments.
+    #
+    # Return false when normalized values are equal and would result in a no-op.
+    private def replace_value(owner : Owned::Entry | Owned::Element, prepared : KYAML::Any) : Bool
+      return false if owner.value.to_any == prepared
+
+      owner.value = Owned::Tree.from_any(prepared).root
       true
     end
   end
