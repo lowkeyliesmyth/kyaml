@@ -138,7 +138,7 @@ module KYAML
 
     # Check that **node** supports the segment at **idx** in **path**.
     # Report the segment that selected the unexpected container, or nil for the root.
-    def require_container(
+    private def require_container(
       node : Owned::Node,
       op : MutationOperation,
       path : Indexable(String | Int32),
@@ -160,7 +160,7 @@ module KYAML
     end
 
     # Confirm that this doc is editable. Raise the stored rejection diagnostic for **op** at **path** when the doc is uneditable.
-    def require_editable(op : MutationOperation, path : Indexable(String | Int32)) : Nil
+    private def require_editable(op : MutationOperation, path : Indexable(String | Int32)) : Nil
       return unless rejection = @rejection
 
       raise UnsupportedDocError.new(
@@ -170,20 +170,6 @@ module KYAML
         source_line: rejection.line,
         source_column: rejection.column,
       )
-    end
-
-    # Check and return **node** if it is a mapping.  Otherwise raise.
-    # Mutation **op**, path **keys**, and path position **index** are used for error diagnostics.
-    private def require_mapping(
-      node : Owned::Node,
-      op : MutationOperation,
-      keys : Array(String),
-      index : Int32?,
-    ) : Owned::Mapping
-      return node if node.is_a?(Owned::Mapping)
-
-      actual = node.is_a?(Owned::Scalar) ? "scalar (#{node.raw.class})" : "sequence"
-      raise ExpectedMappingError.new(op, keys, index, actual)
     end
 
     # Shallow-copy the source doc. Keep shallow copying private to avoid allowing mutable state sharing.
