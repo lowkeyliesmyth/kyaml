@@ -12,7 +12,7 @@ module KYAML
   #
   # `#root` and `#comments` return detached isolated snapshots. Snapshots are not linked so changing a snapshot does not change the original doc, and later edits do not update earlier snapshots.
   #
-  # Edit mapping entries with `#set`, `#rename`, and `#delete`. Edits must be serialized and must not run concurrently with emission.
+  # Use `#set` to insert or replace mapping entries or sequence elements. Serialize edits and make sure they're not run concurrently with emission.
 
   class Doc
     # Keep the complete  comment snapshot and first diagnostic location for a non-editabled doc.

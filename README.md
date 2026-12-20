@@ -177,7 +177,7 @@ puts KYAML.emit_doc(doc) # both comments are preserved in output. pinky-swear.
 
 ```
 
-That being said, there are a few exceptions. A doc with duplicate keys, YAML merges or an unsupported comment placement will omit them from output. For example, a comment inside an empty sequence can trigger fallback and will not be emitted in the output.
+That being said, there are a few exceptions. A doc with duplicate keys, YAML merges or an unsupported comment placement will omit them from output. If every comment can't be safely assigned to an owner part of the doc, you can still read and emit the doc but managed mutation edit operations will fail and the doc is classified as "uneditable". 
 
 ### Editing docs with comments
 So let's say you want to do more than just convert a YAML file to KYAML. We've got some managed mutation operations that make sure comments move with their owners. For example here we rename a ConfigMap key, change its value, and remove a temporary setting.
@@ -219,7 +219,17 @@ And the final result:
 }
 ```
 
-If every comment can't be safely assigned to an owner part of the doc, you can still read and emit the doc but managed mutation edit operations will fail and the doc is classified as "uneditable". 
+And here's an example of setting sequence elements
+
+```crystal
+doc = KYAML.parse_doc("{spec: {ports: [{port: 80}]}}")
+
+doc.set({"spec", "ports", 0, "port"}, 443)     # => true
+doc.set({"spec", "ports", 0, "name"}, "https") # => true
+doc.set({"spec", "ports", 0}, {"port" => 8080}) # => true
+
+doc.root["spec"]["ports"][0]["port"].as_i # => 8080
+```
 
 ### Imperative builder
 

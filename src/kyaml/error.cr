@@ -70,7 +70,7 @@ module KYAML
 
   # Identify the managed mutation that failed.
   enum MutationOperation
-    # Insert or replace a mapping entry.
+    # Insert or replace a mapping entry or sequence element.
     Set
     # Rename a mapping entry.
     Rename
