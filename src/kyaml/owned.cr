@@ -146,7 +146,7 @@ module KYAML
 
     # Store ordered values as elements with distinct identities.
     class Sequence < Node
-      getter elements : Array(Element)
+      property elements : Array(Element)
       getter tail : Array(KYAML::Comment)
 
       # Store the ordered **elements** and the **tail** comment array.

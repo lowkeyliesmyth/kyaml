@@ -70,11 +70,11 @@ module KYAML
 
   # Identify the managed mutation that failed.
   enum MutationOperation
-    # Insert or replace a mapping entry or sequence element.
+    # Insert a mapping entry or replace an existing value.
     Set
     # Rename a mapping entry.
     Rename
-    # Delete a mapping entry.
+    # Delete a mapping entry or sequence element.
     Delete
   end
 
@@ -92,7 +92,7 @@ module KYAML
   class MutationError < Error
     # Return the failed operation.
     getter operation : MutationOperation
-    # Return the stored copy of the mapping path.
+    # Return the stored copy of the mutation path.
     #
     # String segments are mapping keys. Int32 segments are zero-based sequence indices.
     getter path : Array(String | Int32)
