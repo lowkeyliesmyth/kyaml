@@ -219,16 +219,13 @@ And the final result:
 }
 ```
 
-And here's an example of setting sequence elements
+Use `set` to replace a sequence element and `delete` to remove it. After deletion, the next element shifts into its place. A string like `"0"` selects a literal, case-sensitive mapping key and an `Int32` like `0` selects a sequence element through its zero-based index.
 
 ```crystal
-doc = KYAML.parse_doc("{spec: {ports: [{port: 80}]}}")
+doc = KYAML.parse_doc("{ports: [80, 8443]}")
 
-doc.set({"spec", "ports", 0, "port"}, 443)     # => true
-doc.set({"spec", "ports", 0, "name"}, "https") # => true
-doc.set({"spec", "ports", 0}, {"port" => 8080}) # => true
-
-doc.root["spec"]["ports"][0]["port"].as_i # => 8080
+doc.set({"ports", 0}, 443) # => true. ports is now [443, 8443]
+doc.delete({"ports", 0})   # => true. ports is now [8443]
 ```
 
 ### Imperative builder

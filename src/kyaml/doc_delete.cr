@@ -7,8 +7,8 @@ module KYAML
     # Start at a mapping or sequence root. Each string targets a literal, case-sensitive mapping key.
     # Each `Int32` targets a sequence element by its current zero-based index.
     #
-    # Return `true` when the target is deleted. Deletion also includes the targets' value subtree and owned comments. The relative order and comments attached to surviving entries are kept as-s.
-    # Return `false` when the parent mapping exists but the final key is missing.
+    # Return `true` when the target is deleted. Deletion also includes the targets' value subtree and owned comments. The relative order and comments attached to surviving entries are kept as-is.
+    # Return `false` when the parent mapping exists but the final key is missing, so there's nothing to delete. Which is obviously a no-op.
     #
     # Deleting an element shifts later indices. Repeating an indexed deletion can remove a different element than initially targeted and should not be considered idempotent.
     #
@@ -45,7 +45,7 @@ module KYAML
       idx = entries.index { |entry| entry.key == key }
       return false unless idx
 
-      # Copy, mutate, and swap the post-deletion tree back in.
+      # Mutate a shallow copy so surviving entries don't get new identities.
       remaining = entries.dup
       remaining.delete_at(idx)
       mapping.entries = remaining
