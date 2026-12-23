@@ -228,6 +228,15 @@ doc.set({"ports", 0}, 443) # => true. ports is now [443, 8443]
 doc.delete({"ports", 0})   # => true. ports is now [8443]
 ```
 
+Use `append` to add data to the end of an existing collection. Pass in the path to identify the target collection to append to, or pass in an empty path to target the doc root.
+
+```crystal
+doc = KYAML.parse_doc("{ports: [80]}")
+
+doc.append({"ports"}, 443)                                 # => true
+doc.append([] of String, {"replicas" => 3, "name" => "web"}) # => true
+```
+
 ### Imperative builder
 
 Build a KYAML doc imperatively right in crystal without an intermediate object. `KYAML.build` buffers the complete value before writing out the snippet. 
