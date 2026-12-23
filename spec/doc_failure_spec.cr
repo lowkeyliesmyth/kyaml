@@ -6,6 +6,7 @@ private def attempt_edit(doc : KYAML::Doc, op : KYAML::MutationOperation, path :
   in .set?    then doc.set(path, {:ports => [80_u64, UInt64::MAX]})
   in .rename? then doc.rename(path, "name")
   in .delete? then doc.delete(path)
+  in .append? then doc.append(path, UInt64::MAX)
   end
 end
 
@@ -15,9 +16,18 @@ describe "validation and recovery across mapping edits" do
       root = KYAML.parse_doc("42 # trailing\n")
       before = mutation_snapshot(root)
 
-      empty = expect_raises(KYAML::InvalidPathError) do
-        attempt_edit(root, operation, [] of String)
-      end
+      empty = if operation.append?
+                scalar = expect_raises(KYAML::ExpectedContainerError) do
+                  attempt_edit(root, operation, [] of String)
+                end
+                scalar.segment_index.should be_nil
+                scalar.actual.should contain("scalar")
+                scalar
+              else
+                expect_raises(KYAML::InvalidPathError) do
+                  attempt_edit(root, operation, [] of String)
+                end
+              end
 
       empty.operation.should eq(operation)
       empty.path.should be_empty
@@ -113,6 +123,13 @@ describe "validation and recovery across mapping edits" do
                 missing.segment_index.should eq(1)
                 missing.key.should eq("absent")
                 missing
+              in .append?
+                scalar = expect_raises(KYAML::ExpectedContainerError) do
+                  attempt_edit(doc, operation, path)
+                end
+                scalar.segment_index.should eq(1)
+                scalar.actual.should contain("scalar")
+                scalar
               end
 
       error.operation.should eq(operation)

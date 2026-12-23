@@ -76,6 +76,8 @@ module KYAML
     Rename
     # Delete a mapping entry or sequence element.
     Delete
+    # Append a new mapping entry or sequence element to the end of the target collection.
+    Append
   end
 
   # Explain why this doc is not approved for managed mutations.
@@ -119,6 +121,30 @@ module KYAML
     # Record the source **path** and conflicting destination **new_key**.
     def initialize(path : Indexable(String), @new_key : String)
       super(MutationOperation::Rename, path, "Mapping already contains key #{@new_key.inspect}")
+    end
+  end
+
+  # Raised when the append op selects an unsupported scalar destination instead of a container type.
+  class ExpectedContainerError < MutationError
+    # Return the segment that incorrectly selected the scalar, or nil at the root.
+    getter segment_index : Int32?
+
+    # Return the kind of value that was actually found.
+    getter actual : String
+
+    # Record the destination **path**, the selecting **segment_index**, and **actual** kind of value that was found at the target.
+    def initialize(path : Indexable(String | Int32), @segment_index : Int32?, @actual : String)
+      super(MutationOperation::Append, path, "Expected a container mapping or sequence, found #{@actual}")
+    end
+  end
+
+  # Raised when the post-normalized to-be-appended key already exists and would create a conflict in the destination mapping.
+  class AppendConflictError < MutationError
+    # Return the conflicting normalized key.
+    getter key : String
+
+    def initialize(path : Indexable(String | Int32), @key : String)
+      super(MutationOperation::Append, path, "Target mapping already contains #{key.inspect}")
     end
   end
 
