@@ -229,3 +229,100 @@ describe "append ownership and payload isolation" do
     doc.root[0]["config"]["ports"].should eq(KYAML.parse("[80, 443]"))
   end
 end
+
+describe "append validation and failure atomicity" do
+  it "reports a normalized conflicting key collision within the payload" do
+    doc = KYAML.parse_doc("{spec: {name: web}}")
+    before = mutation_snapshot(doc)
+
+    error = expect_raises(KYAML::InvalidMutationValueError) do
+      doc.append({"spec"}, {1 => "first", "1" => "second"})
+    end
+
+    error.operation.should eq(KYAML::MutationOperation::Append)
+    error.path.should eq(["spec"])
+    error.value_path.should eq(["1"])
+
+    mutation_snapshot(doc).should eq(before)
+  end
+
+  it "rejects an invalid nested value before committing anything" do
+    doc = KYAML.parse_doc("[{name: web, # keep\n  port: 80}]")
+    before = mutation_snapshot(doc)
+    path = [0]
+
+    error = expect_raises(KYAML::InvalidMutationValueError) do
+      doc.append(path, {:replicas => 3, :limits => [1_u64, UInt64::MAX]})
+    end
+
+    path.clear
+
+    error.operation.should eq(KYAML::MutationOperation::Append)
+    error.path.should eq([0])
+    error.value_path.should eq(["limits", 1])
+    error.cause.should be_a(OverflowError)
+
+    doc.root[0].as_h.keys.should eq(%w[name port])
+    mutation_snapshot(doc).should eq(before)
+  end
+
+  it "runs missing path keys before validating the payload" do
+    doc = KYAML.parse_doc("[{name: web}]")
+    before = mutation_snapshot(doc)
+
+    [[0, "ports"], [0, "ports", 0]].each do |path|
+      error = expect_raises(KYAML::MissingPathError) do
+        doc.append(path, UInt64::MAX)
+      end
+
+      error.operation.should eq(KYAML::MutationOperation::Append)
+      error.path.should eq(path)
+      error.segment_index.should eq(1)
+      error.key.should eq("ports")
+
+      mutation_snapshot(doc).should eq(before)
+    end
+  end
+
+  it "requires each payload index to target an existing destination or intermediate element" do
+    doc = KYAML.parse_doc("ports: [[]]\nempty: [\n  # reserved\n]\n")
+    before = mutation_snapshot(doc)
+
+    [
+      {["ports", -1], -1, 1},
+      {["ports", 1], 1, 1},
+      {["empty", 0, "items"], 0, 0},
+    ].each do |path, index, length|
+      error = expect_raises(KYAML::InvalidSequenceIndexError) do
+        doc.append(path, 443)
+      end
+
+      error.operation.should eq(KYAML::MutationOperation::Append)
+      error.path.should eq(path)
+      error.segment_index.should eq(1)
+      error.index.should eq(index)
+      error.sequence_length.should eq(length)
+
+      mutation_snapshot(doc).should eq(before)
+    end
+  end
+
+  it "checks doc editability before handling an empty mapping payload" do
+    ["{} # outside\n", "[] # outside\n"].each do |source|
+      doc = KYAML.parse_doc(source)
+      before = mutation_snapshot(doc)
+
+      error = expect_raises(KYAML::UnsupportedDocError) do
+        doc.append([] of String, {} of String => Int32)
+      end
+
+      error.operation.should eq(KYAML::MutationOperation::Append)
+      error.path.should be_empty
+      error.reason.should eq(KYAML::UnsupportedDocReason::UnsupportedCommentPlacement)
+      error.source_line.should eq(1)
+      error.source_column.should eq(4)
+
+      mutation_snapshot(doc).should eq(before)
+    end
+  end
+end
