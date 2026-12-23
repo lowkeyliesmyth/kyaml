@@ -34,26 +34,11 @@ module KYAML
       emit(element.raw)
     end
 
-    # Write **hash** as an indented mapping.
-    private def emit_mapping(hash : Hash(String, KYAML::Any)) : Nil
-      if hash.empty?
-        @io << "{}"
-        return
-      end
-
-      @io << "{\n"
-      @indent += 1
+    # Yield each key and raw value from **hash**. Bare entries have no leading or trailing comments.
+    private def each_mapping_entry(hash : Hash(String, KYAML::Any), &) : Nil
       hash.each do |k, v|
-        write_indent
-        Scalar.key(@io, k, @indent)
-        @io << ": "
-        emit(v.raw)
-        @io << ','
-        @io << '\n'
+        yield k, v.raw, nil, nil
       end
-      @indent -= 1
-      write_indent
-      @io << '}'
     end
   end
 

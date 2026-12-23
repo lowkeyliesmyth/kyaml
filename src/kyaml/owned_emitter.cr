@@ -15,7 +15,7 @@ module KYAML
       when Owned::Scalar
         Scalar.write(@io, node.raw, @indent)
       when Owned::Mapping
-        emit_mapping(node)
+        emit_mapping(node.entries, node.tail)
       when Owned::Sequence
         emit_sequence(node.elements, node.tail)
       else
@@ -33,29 +33,11 @@ module KYAML
       @io << '\n'
     end
 
-    # Write **mapping** in entry order with its comments.
-    private def emit_mapping(mapping : Owned::Mapping) : Nil
-      if mapping.entries.empty? && mapping.tail.empty?
-        @io << "{}"
-        return
+    # Yield the values and comment arrays directly from **entries**.
+    private def each_mapping_entry(entries : Array(Owned::Entry), &) : Nil
+      entries.each do |entry|
+        yield entry.key, entry.value, entry.leading, entry.trailing
       end
-
-      @io << "{\n"
-      @indent += 1
-      mapping.entries.each do |entry|
-        emit_comments(entry.leading)
-        write_indent
-        Scalar.key(@io, entry.key, @indent)
-        @io << ": "
-        emit(entry.value)
-        @io << ','
-        emit_trailing(entry.trailing)
-        @io << '\n'
-      end
-      emit_comments(mapping.tail)
-      @indent -= 1
-      write_indent
-      @io << '}'
     end
 
     # Assess if the immediate **element** value can be cuddled. Only direct element comments affect this sequence's layout.

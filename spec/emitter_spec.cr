@@ -229,11 +229,15 @@ describe "KYAML::Emitter" do
       check_mapping_layout(input, expected)
     end
 
-    it "raises EmitError for a non-finite value inside a mapping" do
+    it "raises EmitError for a non-finite value inside a mapping or as a direct mapping value" do
       doc = KYAML.parse_doc("{items: [.inf]}")
+      doc1 = KYAML.parse_doc("{items: .inf}")
 
       expect_raises(KYAML::EmitError) { KYAML.emit(doc.root.raw) }
       expect_raises(KYAML::EmitError) { KYAML.emit_doc(doc) }
+
+      expect_raises(KYAML::EmitError) { KYAML.emit(doc1.root.raw) }
+      expect_raises(KYAML::EmitError) { KYAML.emit_doc(doc1) }
     end
 
     it "leaves a plain key unquoted" do

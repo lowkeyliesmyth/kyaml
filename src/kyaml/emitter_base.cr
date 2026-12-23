@@ -1,6 +1,8 @@
+require "./scalar"
+
 module KYAML
-  # Share common output state and sequence layout across all emission paths. `T` is the host classes' existing element type.
-  # Subclasses test immediate elements and recursively emit their values. Only the doc emitter overrides the element comment hooks
+  # Share common output state and collection layout across all emission paths. `T` is the subclass's existing element type.
+  # Subclasses supply sequence hooks, each_mapping_entry, and recursively emit their own values. Only the OwnedEmitter subclass provides and formats comments.
   # :nodoc:
   abstract class EmitterBase(T)
     # Start a new emitter on the caller's **io** at zero indent depth.
@@ -11,6 +13,35 @@ module KYAML
     # Each indent level is two spaces. Like sane people do.
     private def write_indent : Nil
       @indent.times { @io << "  " }
+    end
+
+    # Write mapping **entries** in their existing order followed by any **tail** comments.
+    private def emit_mapping(entries, tail = nil) : Nil
+      has_tail = tail.try { |comments| !comments.empty? }
+
+      if entries.empty? && !has_tail
+        @io << "{}"
+        return
+      end
+
+      @io << "{\n"
+      @indent += 1
+
+      each_mapping_entry(entries) do |key, value, leading, trailing|
+        leading.try { |comments| emit_comments(comments) }
+        write_indent
+        Scalar.key(@io, key, @indent)
+        @io << ": "
+        emit(value)
+        @io << ','
+        trailing.try { |comments| emit_trailing(comments) }
+        @io << '\n'
+      end
+
+      tail.try { |comments| emit_comments(comments) }
+      @indent -= 1
+      write_indent
+      @io << '}'
     end
 
     private abstract def cuddleable_element?(element : T) : Bool
