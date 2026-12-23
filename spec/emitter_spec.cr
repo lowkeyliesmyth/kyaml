@@ -1,5 +1,26 @@
 require "./spec_helper"
 
+# Check the same mapping through both bare emission APIs and the framed doc API.
+private def check_mapping_layout(input : String, expected : String) : Nil
+  doc = KYAML.parse_doc(input)
+  value = doc.root.raw
+  framed = "---\n#{expected}\n"
+
+  2.times do
+    KYAML.emit(value).should eq(expected)
+
+    io = IO::Memory.new
+    KYAML::Emitter.new(io).emit(value)
+    io.to_s.should eq(expected)
+
+    doc.to_kyaml.should eq(framed)
+  end
+
+  reparsed = KYAML.parse_doc(doc.to_kyaml, strict: true)
+  reparsed.root.should eq(doc.root)
+  reparsed.to_kyaml.should eq(framed)
+end
+
 describe "KYAML::Emitter" do
   describe "writing single values" do
     it "writes whole numbers as plain numbers" do
@@ -115,9 +136,48 @@ describe "KYAML::Emitter" do
       result.should eq(expected)
       YAML.parse(result).as_s.should eq("a\n  indented")
     end
+
+    it "keeps streams separate and starts each successful write at zero depth" do
+      first_io = IO::Memory.new
+      second_io = IO::Memory.new
+      first = KYAML::Emitter.new(first_io)
+      second = KYAML::Emitter.new(second_io)
+
+      first.emit(KYAML.parse("{ports: [80]}").raw)
+      second.emit(KYAML.parse("[{port: 443}]").raw)
+
+      first_output = "{\n  ports: [\n    80,\n  ],\n}"
+      second_output = "[{\n  port: 443,\n}]"
+
+      first_io.to_s.should eq(first_output)
+      second_io.to_s.should eq(second_output)
+
+      offset = first_io.size
+      value = KYAML.parse("{spec: {port: 53}}").raw
+
+      # Cconfirm that reusing `first` gives the same output as a fresh emitter without keeping any leftover state.
+      fresh_io = IO::Memory.new
+      KYAML::Emitter.new(fresh_io).emit(value)
+
+      first.emit(value)
+
+      # Reusing an emitter stream gives the same byte output as a fresh emitter.
+      first_io.to_slice[offset..].should eq(fresh_io.to_slice)
+      # The previous output on the same IO is still intact.
+      first_io.to_slice[0, offset].should eq(first_output.to_slice)
+      # The second emitter's stream is independent from its peers
+      second_io.to_s.should eq(second_output)
+    end
   end
 
   describe "writing lists" do
+    it "raises EmitError for a non-finite value inside a nested sequence" do
+      doc = KYAML.parse_doc("[[.inf]]")
+
+      expect_raises(KYAML::EmitError) { KYAML.emit(doc.root.raw) }
+      expect_raises(KYAML::EmitError) { KYAML.emit_doc(doc) }
+    end
+
     it "writes an empty list on one line" do
       KYAML.emit([] of KYAML::Any).should eq("[]")
     end
@@ -147,7 +207,33 @@ describe "KYAML::Emitter" do
 
   describe "writing maps" do
     it "writes an empty map on one line" do
-      KYAML.emit({} of String => KYAML::Any).should eq("{}")
+      check_mapping_layout("{}", "{}")
+    end
+
+    it "restores sibling indentation after cuddled mappings with multiline text" do
+      input = %({items: [{"display name": "first\\nsecond"}, {port: 80}], enabled: true})
+
+      expected = <<-'KYAML'
+        {
+          items: [{
+            "display name": "\
+              first\n\
+              second",
+          }, {
+            port: 80,
+          }],
+          enabled: true,
+        }
+        KYAML
+
+      check_mapping_layout(input, expected)
+    end
+
+    it "raises EmitError for a non-finite value inside a mapping" do
+      doc = KYAML.parse_doc("{items: [.inf]}")
+
+      expect_raises(KYAML::EmitError) { KYAML.emit(doc.root.raw) }
+      expect_raises(KYAML::EmitError) { KYAML.emit_doc(doc) }
     end
 
     it "leaves a plain key unquoted" do
