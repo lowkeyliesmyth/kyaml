@@ -3,6 +3,7 @@ require "./spec_helper"
 describe KYAML::MutationOperation do
   it "lists the supported managed operations" do
     KYAML::MutationOperation.names.sort.should eq([
+      "Append",
       "Delete",
       "Rename",
       "Set",

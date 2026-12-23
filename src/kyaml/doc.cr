@@ -14,6 +14,7 @@ module KYAML
   #
   # Use `#set` to insert or replace mapping entries or replace existing sequence elements.
   # Use `#delete` to remove mapping entries or sequence elements.
+  # Use `#append` to add a sequence element or mapping entry to the end of an existing collection.
   #
   # Serialize edits and make sure they're not run concurrently with emission.
 

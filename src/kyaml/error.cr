@@ -76,6 +76,8 @@ module KYAML
     Rename
     # Delete a mapping entry or sequence element.
     Delete
+    # Append a new sequence element or mapping entries to the end of the target collection.
+    Append
   end
 
   # Explain why this doc is not approved for managed mutations.
@@ -122,7 +124,32 @@ module KYAML
     end
   end
 
-  # Raised when a mutation path contains no segments.
+  # Raised when the `append` op selects an unsupported scalar destination instead of a mapping or sequence collection type.
+  class ExpectedContainerError < MutationError
+    # Return the index of the path segment that incorrectly selected the scalar, or `nil` when the root itself is scalar.
+    getter segment_index : Int32?
+
+    # Return the kind of value that was actually found.
+    getter actual : String
+
+    # Record the destination **path**, the selecting **segment_index**, and **actual** kind of value that was found at the target.
+    def initialize(path : Indexable(String | Int32), @segment_index : Int32?, @actual : String)
+      super(MutationOperation::Append, path, "Expected a container mapping or sequence, found #{@actual}")
+    end
+  end
+
+  # Raised when the post-normalized to-be-appended key already exists and would create a conflict in the destination mapping.
+  class AppendConflictError < MutationError
+    # Return the conflicting normalized key.
+    getter key : String
+
+    # Record the destination **path** and conflicting normalized **key**.
+    def initialize(path : Indexable(String | Int32), @key : String)
+      super(MutationOperation::Append, path, "Target mapping already contains #{key.inspect}")
+    end
+  end
+
+  # Raised when a mutation op receives an empty path with no segments.
   class InvalidPathError < MutationError
     def initialize(operation : MutationOperation, path : Indexable(String | Int32))
       super(operation, path, "Mutation requires at least one path segment")

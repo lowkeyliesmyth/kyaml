@@ -5,8 +5,8 @@ require "./to_kyaml"
 
 module KYAML
   class Doc
-    # Normalize and validate a proposed value before committing a set operation.
-    private class SetValue
+    # Normalize and validate a proposed value before committing a mutation op.
+    private class MutationValue
       # Track the proposed normalized path value.
       @trail = Array(String | Int32).new
       # Track ancestors on the current collection being recursively walked in order to detect cycles.
@@ -14,8 +14,8 @@ module KYAML
       # Reusable temporary emission validation working area
       @probe = IO::Memory.new
 
-      # Store the destination **path** for mutation location error reporting.
-      def initialize(@path : Array(String | Int32))
+      # Store the **operation** and the copied destination **path** for validation error reporting.
+      def initialize(@operation : MutationOperation, @path : Array(String | Int32))
       end
 
       # Recursively validate the contents of **value**, including any wrapped collections.
@@ -108,7 +108,7 @@ module KYAML
 
       private def invalid(message : String, cause : Exception? = nil) : NoReturn
         raise InvalidMutationValueError.new(
-          MutationOperation::Set,
+          @operation,
           @path,
           @trail,
           message,

@@ -347,6 +347,8 @@ describe "KYAML::Doc#set with invalid nested values" do
       doc.set(["config"], [collision])
     end
 
+    error.operation.should eq(KYAML::MutationOperation::Set)
+    error.path.should eq(["config"])
     error.value_path.should eq([0, "1"])
     error.cause.should be_nil
     set_snapshot(doc).should eq(before)

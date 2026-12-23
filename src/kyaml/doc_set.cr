@@ -1,6 +1,6 @@
 require "./doc"
 require "./scalar"
-require "./doc_set_value"
+require "./doc_mutation_value"
 
 module KYAML
   class Doc
@@ -34,8 +34,9 @@ module KYAML
     # ```
     def set(path : Indexable(String | Int32), value) : Bool
       segments = Array(String | Int32).new(path.size) { |idx| path[idx] }
-      parent = mutation_parent(MutationOperation::Set, segments)
-      prepared = SetValue.new(segments).build(value)
+      op = MutationOperation::Set
+      parent = mutation_parent(op, segments)
+      prepared = MutationValue.new(op, segments).build(value)
       key = segments.last
 
       if key.is_a?(Int32)
