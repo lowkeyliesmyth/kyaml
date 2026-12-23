@@ -1,18 +1,12 @@
 require "./owned"
+require "./emitter_base"
 require "./scalar"
 require "./error"
 
 module KYAML
-  # Render owned nodes and their comments as KYAML.
+  # Render owned tree nodes and their comments as KYAML.
   # :nodoc:
-  class OwnedEmitter
-    @indent : Int32
-
-    # Create an emitter that writes KYAML to **io**.
-    def initialize(@io : IO)
-      @indent = 0
-    end
-
+  class OwnedEmitter < EmitterBase(Owned::Element)
     # Write **node** without a doc separator.
     #
     # Raise if **node** is not a scalar, mapping, or sequence.
@@ -23,7 +17,7 @@ module KYAML
       when Owned::Mapping
         emit_mapping(node)
       when Owned::Sequence
-        emit_sequence(node)
+        emit_sequence(node.elements, node.tail)
       else
         raise ArgumentError.new("Unsupported owned node type: #{node.class}")
       end
@@ -64,56 +58,25 @@ module KYAML
       @io << '}'
     end
 
-    # Write a cuddled **sequence** when eligible, otherwise start each element on a new indented line.
-    #
-    # An empty sequence with tail comments uses multiple lines.
-    private def emit_sequence(sequence : Owned::Sequence) : Nil
-      if sequence.elements.empty? && sequence.tail.empty?
-        @io << "[]"
-        return
-      end
-
-      if cuddleable?(sequence)
-        @io << '['
-        sequence.elements.each_with_index do |elem, index|
-          @io << ", " if index > 0
-          emit(elem.value)
-        end
-        @io << ']'
-      else
-        @io << "[\n"
-        @indent += 1
-        sequence.elements.each do |elem|
-          emit_comments(elem.leading)
-          write_indent
-          emit(elem.value)
-          @io << ','
-          emit_trailing(elem.trailing)
-          @io << '\n'
-        end
-        emit_comments(sequence.tail)
-        @indent -= 1
-        write_indent
-        @io << ']'
-      end
+    # Assess if the immediate **element** value can be cuddled. Only direct element comments affect this sequence's layout.
+    private def cuddleable_element?(element : Owned::Element) : Bool
+      element.leading.empty? && element.trailing.empty? &&
+        (element.value.is_a?(Owned::Mapping) || element.value.is_a?(Owned::Sequence))
     end
 
-    # Cuddle a nonempty **sequence** when every item in the sequence is a mapping or another sequence.
-    #
-    # A leading or trailing comment on any immediate element, or a tail comment on the sequence, prevents cuddling.
-    # Comments inside child collections only affect their own layout.
-    private def cuddleable?(sequence : Owned::Sequence) : Bool
-      return false unless sequence.tail.empty?
-
-      sequence.elements.all? do |elem|
-        elem.leading.empty? && elem.trailing.empty? &&
-          (elem.value.is_a?(Owned::Mapping) || elem.value.is_a?(Owned::Sequence))
-      end
+    # Recursively emit **element** at the current indent depth.
+    private def emit_element(element : Owned::Element) : Nil
+      emit(element.value)
     end
 
-    # Emit the accumulated count of indents to IO.
-    private def write_indent : Nil
-      @indent.times { @io << "  " }
+    # Write an **element**'s leading comments.
+    private def emit_element_leading(element : Owned::Element) : Nil
+      emit_comments(element.leading)
+    end
+
+    # Write an **element**'s trailing comments.
+    private def emit_element_trailing(element : Owned::Element) : Nil
+      emit_trailing(element.trailing)
     end
 
     # Write **comments** on separate lines at the current indentation.
