@@ -97,7 +97,7 @@ describe "KYAML integration" do
         YAML
       docs = KYAML.parse_all_docs(input)
       rt = KYAML.parse_all_docs(KYAML.emit_all_docs(docs))
-      rt.map { |doc| doc.comments.map(&.text) }.should eq([[" doc one"], [" doc two"]])
+      rt.map(&.comments.map(&.text)).should eq([[" doc one"], [" doc two"]])
     end
 
     it "keeps comments at different levels of a doc in order" do
