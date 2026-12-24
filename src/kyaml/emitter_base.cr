@@ -1,16 +1,16 @@
 require "./scalar"
 
 module KYAML
-  # Share common output state and collection layout across all emission paths. `T` is the subclass's existing element type.
-  # Subclasses supply sequence hooks, each_mapping_entry, and recursively emit their own values. Only the OwnedEmitter subclass provides and formats comments.
+  # Share common collection layout and indentation helpers across all emitters. `T` is the subclasses existing element type.
+  # Subclasses provide mapping and sequence hooks and write their own values. Only the `OwnedEmitter` subclass supplies and formats comments.
   # :nodoc:
   abstract class EmitterBase(T)
-    # Start a new emitter on the caller's **io** at zero indent depth.
+    # Start a new emitter on the caller's **io** at indentation level zero.
     def initialize(@io : IO)
       @indent = 0
     end
 
-    # Each indent level is two spaces. Like sane people do.
+    # Each indent level is set to two spaces. Like sane people do.
     private def write_indent : Nil
       @indent.times { @io << "  " }
     end
@@ -26,7 +26,7 @@ module KYAML
       end
     end
 
-    # Write mapping **entries** in their existing order followed by any **tail** comments.
+    # Write mapping **entries** in order followed by any **tail** comments.
     private def emit_mapping(entries, tail = nil) : Nil
       has_tail = tail.try { |comments| !comments.empty? }
 
@@ -64,7 +64,7 @@ module KYAML
     private def emit_element_trailing(element : T) : Nil
     end
 
-    # Write **elements** in place as a KYAML sequence. Only the doc emitter supplies **tail** comments.
+    # Write **elements** as a KYAML sequence with any **tail** comments as appropriate.
     private def emit_sequence(elements : Array(T), tail = nil) : Nil
       has_tail = tail.try { |comments| !comments.empty? }
 

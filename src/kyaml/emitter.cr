@@ -8,11 +8,11 @@ require "./scalar"
 require "yaml"
 
 module KYAML
-  # Render bare KYAML text values without full document header framing.
+  # Write bare KYAML values without doc framing or comments.
   class Emitter < EmitterBase(KYAML::Any)
     # Write **value** as bare KYAML without a doc header.
     #
-    # Any errors propagate to the caller. Any bytes already written stay in the IO so before reusing the emitter make sure to discard or truncate the partial output.
+    # Errors propagate to the caller and can leave partial output in the IO. Before emitter reuse, discard or truncate that output and ensure the stream is writable.
     def emit(value : KYAML::Any::Type) : Nil
       case value
       in Nil                      then Scalar.write(@io, value, @indent)
@@ -25,7 +25,7 @@ module KYAML
       end
     end
 
-    # Assess if the immediate **element** value can be cuddled.
+    # Check if the **element** value can be cuddled.
     private def cuddleable_element?(element : KYAML::Any) : Bool
       raw = element.raw
       raw.is_a?(Hash) || raw.is_a?(Array)
@@ -36,7 +36,7 @@ module KYAML
       emit(element.raw)
     end
 
-    # Yield each key and raw value from **hash**. Bare entries have no leading or trailing comments.
+    # Yield each key and raw value from **hash**, with `nil` for both leading and trailing comment groups.
     private def each_mapping_entry(hash : Hash(String, KYAML::Any), &) : Nil
       hash.each do |k, v|
         yield k, v.raw, nil, nil

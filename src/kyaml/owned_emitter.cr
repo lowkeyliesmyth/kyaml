@@ -4,10 +4,10 @@ require "./scalar"
 require "./error"
 
 module KYAML
-  # Render owned tree nodes and their comments as KYAML.
+  # Write owned tree nodes and their comments as KYAML.
   # :nodoc:
   class OwnedEmitter < EmitterBase(Owned::Element)
-    # Write **node** without a doc separator.
+    # Write **node** without doc framing.
     #
     # Raise if **node** is not a scalar, mapping, or sequence.
     def emit(node : Owned::Node) : Nil
@@ -33,14 +33,14 @@ module KYAML
       @io << '\n'
     end
 
-    # Yield the values and comment arrays directly from **entries**.
+    # Yield each key, value, and comment arrays from **entries**.
     private def each_mapping_entry(entries : Array(Owned::Entry), &) : Nil
       entries.each do |entry|
         yield entry.key, entry.value, entry.leading, entry.trailing
       end
     end
 
-    # Assess if the immediate **element** value can be cuddled. Only direct element comments affect this sequence's layout.
+    # Return if the immediate **element** value can be cuddled and has no direct leading or trailing comments.
     private def cuddleable_element?(element : Owned::Element) : Bool
       element.leading.empty? && element.trailing.empty? &&
         (element.value.is_a?(Owned::Mapping) || element.value.is_a?(Owned::Sequence))
