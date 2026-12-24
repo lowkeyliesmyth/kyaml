@@ -1,5 +1,41 @@
 require "./spec_helper"
 
+# Fail at a byte offset regardless of how the emitter groups its writes. Accepts all subsequence writes to allow recovery on the same stream.
+private class FailOnceIO < IO
+  getter output = IO::Memory.new
+  getter error = IO::Error.new("interrupted write")
+  @failed = false
+
+  def initialize(@offset : Int32)
+  end
+
+  def read(slice : Bytes) : Int32
+    raise IO::Error.new("write only")
+  end
+
+  def write(slice : Bytes) : Nil
+    slice.each do |byte|
+      if !@failed && output.size == @offset
+        @failed = true
+        raise error
+      end
+      output.write_byte(byte)
+    end
+  end
+end
+
+private def check_emitter_reuse(emitter : KYAML::Emitter, output : IO::Memory) : Nil
+  ["{spec: {port: 53}}", "[0, {port: 80}]"].each do |input|
+    offset = output.size
+    value = KYAML.parse(input).raw
+    fresh = IO::Memory.new
+    KYAML::Emitter.new(fresh).emit(value)
+
+    emitter.emit(value)
+    output.to_slice[offset..].should eq(fresh.to_slice)
+  end
+end
+
 # Check the same mapping through both bare emission APIs and the framed doc API.
 private def check_mapping_layout(input : String, expected : String) : Nil
   doc = KYAML.parse_doc(input)
@@ -19,6 +55,49 @@ private def check_mapping_layout(input : String, expected : String) : Nil
   reparsed = KYAML.parse_doc(doc.to_kyaml, strict: true)
   reparsed.root.should eq(doc.root)
   reparsed.to_kyaml.should eq(framed)
+end
+
+describe "emission after a failure" do
+  ["[0, {bad: .inf}]", "{items: [.inf]}", "[{bad: .inf}]", ".inf"].each do |input|
+    it "restores indentation after emitting #{input} raises" do
+      io = IO::Memory.new
+      emitter = KYAML::Emitter.new(io)
+      value = KYAML.parse(input).raw
+
+      expect_raises(KYAML::EmitError) { emitter.emit(value) }
+      check_emitter_reuse(emitter, io)
+    end
+  end
+
+  it "propagates the original write error and leaves the partial value open" do
+    prefix = "{\n  items: [\n    "
+    io = FailOnceIO.new(prefix.bytesize)
+    emitter = KYAML::Emitter.new(io)
+    value = KYAML.parse("{items: [42]}").raw
+
+    error = expect_raises(IO::Error) { emitter.emit(value) }
+    error.should be(io.error)
+    io.output.to_s.should eq(prefix)
+    check_emitter_reuse(emitter, io.output)
+  end
+
+  ["[]", "{}"].each do |pair|
+    it "preserves the doc when writing a tail inside #{pair} fails" do
+      doc = KYAML.parse_doc("items: #{pair[0]}\n  # tail\n#{pair[1]}\n")
+      root = doc.root
+      comments = doc.comments
+      expected = doc.to_kyaml
+      prefix = "---\n{\n  items: #{pair[0]}\n    #"
+      io = FailOnceIO.new(prefix.bytesize)
+
+      error = expect_raises(IO::Error) { KYAML.emit_doc(doc, io) }
+      error.should be(io.error)
+      io.output.to_s.should eq(prefix)
+      doc.root.should eq(root)
+      doc.comments.should eq(comments)
+      doc.to_kyaml.should eq(expected)
+    end
+  end
 end
 
 describe "KYAML::Emitter" do

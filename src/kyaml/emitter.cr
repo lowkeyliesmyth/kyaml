@@ -10,7 +10,9 @@ require "yaml"
 module KYAML
   # Render bare KYAML text values without full document header framing.
   class Emitter < EmitterBase(KYAML::Any)
-    # Write **value** as bare KYAML compliant text without a document header.
+    # Write **value** as bare KYAML without a doc header.
+    #
+    # Any errors propagate to the caller. Any bytes already written stay in the IO so before reusing the emitter make sure to discard or truncate the partial output.
     def emit(value : KYAML::Any::Type) : Nil
       case value
       in Nil                      then Scalar.write(@io, value, @indent)

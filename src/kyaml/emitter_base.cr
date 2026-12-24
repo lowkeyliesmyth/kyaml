@@ -15,6 +15,17 @@ module KYAML
       @indent.times { @io << "  " }
     end
 
+    # Restore the enclosing indent depth level even if a child or stream write raises.
+    private def with_indent(&) : Nil
+      previous = @indent
+      begin
+        @indent += 1
+        yield
+      ensure
+        @indent = previous
+      end
+    end
+
     # Write mapping **entries** in their existing order followed by any **tail** comments.
     private def emit_mapping(entries, tail = nil) : Nil
       has_tail = tail.try { |comments| !comments.empty? }
@@ -25,21 +36,20 @@ module KYAML
       end
 
       @io << "{\n"
-      @indent += 1
+      with_indent do
+        each_mapping_entry(entries) do |key, value, leading, trailing|
+          leading.try { |comments| emit_comments(comments) }
+          write_indent
+          Scalar.key(@io, key, @indent)
+          @io << ": "
+          emit(value)
+          @io << ','
+          trailing.try { |comments| emit_trailing(comments) }
+          @io << '\n'
+        end
 
-      each_mapping_entry(entries) do |key, value, leading, trailing|
-        leading.try { |comments| emit_comments(comments) }
-        write_indent
-        Scalar.key(@io, key, @indent)
-        @io << ": "
-        emit(value)
-        @io << ','
-        trailing.try { |comments| emit_trailing(comments) }
-        @io << '\n'
+        tail.try { |comments| emit_comments(comments) }
       end
-
-      tail.try { |comments| emit_comments(comments) }
-      @indent -= 1
       write_indent
       @io << '}'
     end
@@ -72,18 +82,18 @@ module KYAML
         end
       else
         @io << '\n'
-        @indent += 1
-        elements.each do |elem|
-          emit_element_leading(elem)
-          write_indent
-          emit_element(elem)
-          @io << ','
-          emit_element_trailing(elem)
-          @io << '\n'
-        end
+        with_indent do
+          elements.each do |elem|
+            emit_element_leading(elem)
+            write_indent
+            emit_element(elem)
+            @io << ','
+            emit_element_trailing(elem)
+            @io << '\n'
+          end
 
-        tail.try { |comments| emit_comments(comments) }
-        @indent -= 1
+          tail.try { |comments| emit_comments(comments) }
+        end
         write_indent
       end
 
