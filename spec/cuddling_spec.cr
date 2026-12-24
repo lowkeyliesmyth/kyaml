@@ -73,6 +73,17 @@ describe "whole-sequence cuddling" do
         KYAML
     },
     {
+      "a multiline string in a child sequence",
+      %([["first\\nsecond"], {}]),
+      <<-'KYAML',
+        [[
+          "\
+            first\n\
+            second",
+        ], {}]
+        KYAML
+    },
+    {
       "late scalar",
       "[{}, [], 3]",
       <<-KYAML,
@@ -101,7 +112,10 @@ describe "whole-sequence cuddling" do
       end
 
       KYAML.parse(expected).should eq(doc.root)
-      KYAML.parse_doc(doc.to_kyaml).to_kyaml.should eq(doc.to_kyaml)
+
+      reparsed = KYAML.parse_doc(doc.to_kyaml, strict: true)
+      reparsed.root.should eq(doc.root)
+      reparsed.to_kyaml.should eq("---\n#{expected}\n")
     end
 
     it "builds #{name} as a root sequence" do
@@ -133,6 +147,30 @@ describe "whole-sequence cuddling" do
       reparsed.items.should eq(fixture.items)
       reparsed.to_kyaml.should eq(mapping)
     end
+  end
+
+  it "recomputes cuddling after appending and deleting a scalar" do
+    doc = KYAML.parse_doc("[{}, []]")
+    cuddled = "---\n[{}, []]\n"
+    expanded = "---\n[\n  {},\n  [],\n  3,\n]\n"
+
+    doc.to_kyaml.should eq(cuddled)
+
+    doc.append([] of String, 3).should be_true
+
+    2.times { doc.to_kyaml.should eq(expanded) }
+
+    reparsed = KYAML.parse_doc(doc.to_kyaml, strict: true)
+    reparsed.root.should eq(doc.root)
+    reparsed.to_kyaml.should eq(expanded)
+
+    doc.delete({2}).should be_true
+
+    2.times { doc.to_kyaml.should eq(cuddled) }
+
+    reparsed = KYAML.parse_doc(doc.to_kyaml, strict: true)
+    reparsed.root.should eq(doc.root)
+    reparsed.to_kyaml.should eq(cuddled)
   end
 end
 
