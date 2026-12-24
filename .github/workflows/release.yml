@@ -13,13 +13,17 @@ on:
           - alpha
           - beta
           - rc
-      shame:
-        description: "Force a SHAME bump"
-        type: boolean
-        required: false
-        default: false
+      release_type:
+        description: "PrideVer release type"
+        type: choice
+        required: true
+        default: "DEFAULT"
+        options:
+          - PROUD
+          - DEFAULT
+          - SHAME
       dry_run:
-        description: "Bump and verify without publishing"
+        description: "Preview the target version and release notes without publishing"
         type: boolean
         required: false
         default: false
@@ -61,7 +65,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
-          # cz walks the full commit history to compute the target version
+          # Commitizen needs the previous tags and commit history for release notes.
           fetch-depth: 0
           persist-credentials: false
 
@@ -107,7 +111,7 @@ jobs:
         env:
           EXISTING_TAG: ${{ inputs.existing_tag }}
           PRERELEASE: ${{ inputs.prerelease }}
-          SHAME: ${{ inputs.shame }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
           DRY_RUN: ${{ inputs.dry_run }}
           # Reason: a read-only workflow token cannot see draft releases, so the previous-release check would silently pass.
           GH_TOKEN: ${{ secrets.RELEASE_PAT }}
@@ -149,13 +153,19 @@ jobs:
               echo "::error::No git tag found for the current version $CURRENT"
               exit 1
             fi
-            ARGS=(--yes --changelog --changelog-to-stdout)
+            ARGS=(--yes --changelog --changelog-to-stdout --git-output-to-stderr)
             if [[ "$PRERELEASE" != none ]]; then
               ARGS+=(--prerelease "$PRERELEASE")
             fi
-            if [[ "$SHAME" == true ]]; then
-              ARGS+=(--increment PATCH --allow-no-commit)
-            fi
+            case "$RELEASE_TYPE" in
+              PROUD) ARGS+=(--increment MAJOR) ;;
+              DEFAULT) ARGS+=(--increment MINOR) ;;
+              SHAME) ARGS+=(--increment PATCH --allow-no-commit) ;;
+              *)
+                echo "::error::Expected release type PROUD, DEFAULT, or SHAME"
+                exit 1
+                ;;
+            esac
             git switch -C release-candidate
             cz bump "${ARGS[@]}" > candidate/release_notes.md
             VERSION="$(cz version --project)"
@@ -186,7 +196,19 @@ jobs:
             echo "sha=$(git rev-parse HEAD)"
             echo "tag_object=$TAG_OBJECT"
             echo "prerelease=$IS_PRERELEASE"
-          } >> "$GITHUB_OUTPUT"
+           } >> "$GITHUB_OUTPUT"
+
+      - name: Show dry-run release preview
+        if: inputs.dry_run == true
+        env:
+          VERSION: ${{ steps.candidate.outputs.version }}
+          TAG: ${{ steps.candidate.outputs.tag }}
+        run: |
+          {
+            printf '## Release preview: `%s`\n\n' "$VERSION"
+            printf 'Target tag: `%s`\n\n' "$TAG"
+            cat candidate/release_notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload release candidate
         uses: actions/upload-artifact@v7.0.2
