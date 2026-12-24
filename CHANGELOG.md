@@ -1,3 +1,23 @@
+## v0.6.0 (2026-12-24)
+
+### Feat
+
+- **doc**: add atomic append op for collection types (#23)
+- **doc_delete**: add sequence element deletion support (#22)
+- **doc**: extend doc#set op to support sequence element mutation  (#21)
+
+### Bug Fixes
+
+- **doc**: preserve owned comments in uneditable docs (#20)
+
+### Refactor
+
+- **emitter**: extract collection layout logic to a shared base class (#24)
+
+### CI
+
+- tighten up gha workflows and token permissions
+
 ## v0.5.0 (2026-12-17)
 
 ### Feat
